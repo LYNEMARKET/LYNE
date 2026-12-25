@@ -240,13 +240,13 @@
         <div class="row-2" style="margin-bottom: 10px;">
           <div>
             <label>Employé</label>
-            <select id="employee">
+            <select id="employee" onchange="savePrefs()">
               <option value="Didier">Didier</option><option value="MoE">MoE</option><option value="Boubacar">Boubacar</option><option value="Soule">Soule</option><option value="Aboulaye">Aboulaye</option>
             </select>
           </div>
           <div>
             <label>Type mouvement</label>
-            <select id="movement">
+            <select id="movement" onchange="savePrefs()">
               <option value="Inventaire">Inventaire</option>
               <option value="Réception">Réception</option>
               <option value="Ajustement">Ajustement</option>
@@ -275,6 +275,11 @@
         <div style="margin-bottom: 12px;">
           <label>Remarques</label>
           <input type="text" id="notes" placeholder="Optionnel" />
+          <div style="display:flex; gap:6px; flex-wrap:wrap; margin-top:6px;">
+            <button type="button" class="btn btn-outline btn-sm" onclick="setQuickNote('Code absent')">Code absent</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="setQuickNote('Produit abîmé')">Produit abîmé</button>
+            <button type="button" class="btn btn-outline btn-sm" onclick="setQuickNote('Prix à vérifier')">Prix à vérifier</button>
+          </div>
         </div>
 
         <button class="btn btn-primary" onclick="addEntry()">Ajouter à la liste</button>
@@ -317,13 +322,49 @@
     // =========================================================
     // CONFIGURATION (اختياري): ضع رابط Google Apps Script هنا
     // =========================================================
-      const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbzgWMrMKqQ9S9ZC7-P8av3QYv_fm4sv6tdMbg1cV1EOnZEuwl7rE0af3pumXScOWs7pZw/exec"; // مثال: "https://script.google.com/macros/s/XXXX/exec"
-    const WHATSAPP_PHONE = "2250779687954";   // اختياري: مثال "2250700000000" (بدون + أو مسافات)
+    const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbzgWMrMKqQ9S9ZC7-P8av3QYv_fm4sv6tdMbg1cV1EOnZEuwl7rE0af3pumXScOWs7pZw/exec";
+    const WHATSAPP_PHONE = "2250779687954";
 
     let CATALOG = {};
     let ENTRIES = JSON.parse(localStorage.getItem('lyne_entries_v1') || '[]');
+    let QUEUE = JSON.parse(localStorage.getItem('lyne_queue_v1') || '[]');
+    let lastScan = { code: '', time: 0 };
+    let audioCtx = null;
     let scanner = null;
     let camRunning = false;
+
+    function beep() {
+      try {
+        if (navigator.vibrate) navigator.vibrate(80);
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sine';
+        osc.frequency.value = 880;
+        gain.gain.value = 0.08;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.09);
+      } catch (e) {}
+    }
+
+    function savePrefs() {
+      localStorage.setItem('lyne_prefs_v1', JSON.stringify({
+        employee: document.getElementById('employee').value,
+        movement: document.getElementById('movement').value
+      }));
+    }
+
+    function loadPrefs() {
+      const p = JSON.parse(localStorage.getItem('lyne_prefs_v1') || '{}');
+      if (p.employee) document.getElementById('employee').value = p.employee;
+      if (p.movement) document.getElementById('movement').value = p.movement;
+    }
+
+    function setQuickNote(txt) {
+      document.getElementById('notes').value = txt;
+    }
 
     function showToast(msg) {
       const t = document.getElementById('toast');
@@ -453,6 +494,7 @@
             (decodedText) => {
               document.getElementById('barcode').value = decodedText.trim();
               lookupBarcode();
+              beep();
               showToast('Scanné: ' + decodedText.trim());
             },
             () => {}
@@ -484,10 +526,21 @@
       return { days, status: 'Valide', cls: 'b-ok' };
     }
 
-    async function syncToGoogleSheet(entry) {
-      if (!GOOGLE_SHEET_URL) return;
+    async function postPayload(payload) {
+      if (!GOOGLE_SHEET_URL) return false;
+      await fetch(GOOGLE_SHEET_URL, {
+        method: 'POST',
+        mode: 'no-cors',
+        headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+        body: JSON.stringify(payload)
+      });
+      return true;
+    }
+
+    function buildPayload(entry) {
       const st = computeStatus(entry.expDate);
-      const payload = {
+      return {
+        requestId: entry.requestId,
         barcode: entry.barcode,
         name: entry.name,
         expDate: entry.expDate ? formatDateDDMMYYYY(entry.expDate) : '',
@@ -503,23 +556,48 @@
         lot: entry.lot,
         notes: entry.notes
       };
-      setSyncStatus('Envoi vers Google Sheets...', 'sync-wait');
+    }
+
+    async function flushQueue() {
+      if (!GOOGLE_SHEET_URL || !QUEUE.length || !navigator.onLine) return;
+      const remaining = [];
+      for (const item of QUEUE) {
+        try {
+          await postPayload(item);
+        } catch (e) {
+          remaining.push(item);
+        }
+      }
+      QUEUE = remaining;
+      localStorage.setItem('lyne_queue_v1', JSON.stringify(QUEUE));
+      if (!QUEUE.length) setSyncStatus('Synchronisé avec Google Sheets ✓', 'sync-ok');
+    }
+
+    async function syncToGoogleSheet(entry) {
+      if (!GOOGLE_SHEET_URL) return;
+      const payload = buildPayload(entry);
+      setSyncStatus(`Envoi... (${QUEUE.length ? QUEUE.length + ' en attente' : 'en cours'})`, 'sync-wait');
       try {
-        await fetch(GOOGLE_SHEET_URL, {
-          method: 'POST',
-          mode: 'no-cors',
-          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
-          body: JSON.stringify(payload)
-        });
+        await postPayload(payload);
+        await flushQueue();
         setSyncStatus('Synchronisé avec Google Sheets ✓', 'sync-ok');
       } catch (err) {
-        setSyncStatus('Sauvegardé localement (hors-ligne)', 'sync-err');
+        QUEUE.push(payload);
+        localStorage.setItem('lyne_queue_v1', JSON.stringify(QUEUE));
+        setSyncStatus(`Hors-ligne: ${QUEUE.length} en attente`, 'sync-err');
       }
     }
 
     function addEntry() {
       const barcode = document.getElementById('barcode').value.trim();
       if (!barcode) { showToast('Scannez un code-barres'); return; }
+
+      const nowTs = Date.now();
+      if (lastScan.code === barcode && (nowTs - lastScan.time) < 2000) {
+        if (!confirm('Même code-barres scanné il y a moins de 2s. Ajouter quand même ?')) return;
+      }
+      lastScan = { code: barcode, time: nowTs };
+
       const info = lookupBarcode() || { name: 'Article non trouvé', price: '' };
       const expDate = document.getElementById('expDate').value;
       const qty = Number(document.getElementById('qty').value || 1);
@@ -532,7 +610,8 @@
       const invDate = getLocalISODate(new Date());
 
       const entry = {
-        id: Date.now(),
+        id: nowTs,
+        requestId: `${nowTs}-${Math.random().toString(36).slice(2, 7)}`,
         barcode,
         name: info.name,
         price: info.price,
@@ -546,6 +625,9 @@
         lot,
         notes
       };
+
+      savePrefs();
+      beep();
 
       ENTRIES.unshift(entry);
       localStorage.setItem('lyne_entries_v1', JSON.stringify(ENTRIES));
@@ -683,8 +765,11 @@
       });
     }
 
+    window.addEventListener('online', flushQueue);
+    loadPrefs();
     loadCatalog();
     renderAll();
+    flushQueue();
   </script>
 </body>
 </html>
