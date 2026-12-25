@@ -1,0 +1,575 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <title>LYNE MARKET — Scanner Péremption</title>
+  <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
+  <style>
+    :root {
+      --navy: #1e3a5f;
+      --navy-dark: #0f243d;
+      --teal: #0f766e;
+      --bg: #f1f5f9;
+      --card: #ffffff;
+      --text: #0f172a;
+      --muted: #64748b;
+      --border: #cbd5e1;
+      --red-bg: #fee2e2;
+      --red-tx: #991b1b;
+      --orange-bg: #ffedd5;
+      --orange-tx: #9a3412;
+      --yellow-bg: #fef9c3;
+      --yellow-tx: #854d0e;
+      --green-bg: #dcfce7;
+      --green-tx: #166534;
+    }
+    * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+    body {
+      margin: 0;
+      font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
+      background: var(--bg);
+      color: var(--text);
+      padding-bottom: 90px;
+    }
+    header {
+      background: linear-gradient(135deg, var(--navy-dark), var(--navy));
+      color: #fff;
+      padding: 14px 16px;
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.15);
+    }
+    header h1 { margin: 0; font-size: 17px; font-weight: 700; }
+    header .sub { font-size: 12px; opacity: 0.85; margin-top: 2px; }
+    .tabs {
+      display: flex;
+      background: #fff;
+      border-bottom: 1px solid var(--border);
+      position: sticky;
+      top: 62px;
+      z-index: 25;
+    }
+    .tab {
+      flex: 1;
+      padding: 12px 6px;
+      text-align: center;
+      font-size: 13px;
+      font-weight: 600;
+      color: var(--muted);
+      border: none;
+      background: none;
+      border-bottom: 3px solid transparent;
+    }
+    .tab.active { color: var(--navy); border-bottom-color: var(--navy); }
+    .container { padding: 12px; max-width: 680px; margin: 0 auto; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 14px;
+      margin-bottom: 12px;
+      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+    }
+    .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
+    input, select {
+      width: 100%;
+      padding: 11px 12px;
+      font-size: 15px;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      background: #fff;
+      color: var(--text);
+    }
+    input:focus, select:focus { outline: 2px solid var(--navy); border-color: var(--navy); }
+    .btn {
+      width: 100%;
+      padding: 13px;
+      border: none;
+      border-radius: 10px;
+      font-size: 15px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .btn-primary { background: var(--navy); color: #fff; }
+    .btn-teal { background: var(--teal); color: #fff; }
+    .btn-outline { background: #fff; color: var(--navy); border: 1.5px solid var(--navy); }
+    .btn-danger { background: #fee2e2; color: #991b1b; }
+    .btn-sm { padding: 7px 10px; font-size: 12px; width: auto; border-radius: 8px; }
+    .product-box {
+      background: #f8fafc;
+      border: 1px dashed #94a3b8;
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-top: 8px;
+      margin-bottom: 10px;
+    }
+    .product-name { font-size: 15px; font-weight: 700; color: var(--navy-dark); }
+    .product-meta { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .not-found { color: var(--red-tx); font-weight: 700; }
+    #reader {
+      width: 100%;
+      border-radius: 10px;
+      overflow: hidden;
+      margin-bottom: 10px;
+      display: none;
+      background: #000;
+    }
+    .kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
+    .kpi {
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px;
+      text-align: center;
+    }
+    .kpi .val { font-size: 22px; font-weight: 800; }
+    .kpi .lbl { font-size: 11px; color: var(--muted); font-weight: 600; }
+    .badge {
+      display: inline-block;
+      padding: 3px 8px;
+      border-radius: 999px;
+      font-size: 11px;
+      font-weight: 700;
+    }
+    .b-exp { background: var(--red-bg); color: var(--red-tx); }
+    .b-soon { background: var(--orange-bg); color: var(--orange-tx); }
+    .b-alert { background: var(--yellow-bg); color: var(--yellow-tx); }
+    .b-ok { background: var(--green-bg); color: var(--green-tx); }
+    .b-nodate { background: #e2e8f0; color: #334155; }
+    .item-card {
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      margin-bottom: 8px;
+      background: #fff;
+    }
+    .item-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
+    .item-title { font-weight: 700; font-size: 14px; }
+    .item-sub { font-size: 12px; color: var(--muted); margin-top: 4px; }
+    .toast {
+      position: fixed;
+      bottom: 18px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #0f172a;
+      color: #fff;
+      padding: 10px 16px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 600;
+      z-index: 100;
+      opacity: 0;
+      transition: opacity 0.2s;
+      pointer-events: none;
+    }
+    .toast.show { opacity: 1; }
+    .hidden { display: none; }
+    .search-results { max-height: 180px; overflow-y: auto; margin-top: 6px; }
+    .search-row {
+      padding: 8px;
+      border-bottom: 1px solid #e2e8f0;
+      font-size: 13px;
+      display: flex;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .search-row:active { background: #e2e8f0; }
+  </style>
+</head>
+<body>
+  <header>
+    <h1>LYNE MARKET — Suivi Dates</h1>
+    <div class="sub" id="catalogStatus">Chargement du catalogue...</div>
+  </header>
+
+  <div class="tabs">
+    <button class="tab active" onclick="switchTab('scan')">Scanner</button>
+    <button class="tab" onclick="switchTab('list')">Liste (<span id="countBadge">0</span>)</button>
+    <button class="tab" onclick="switchTab('dash')">Résumé</button>
+  </div>
+
+  <div class="container">
+    <!-- TAB 1: SCAN -->
+    <div id="tab-scan">
+      <div class="card">
+        <div class="row-2" style="margin-bottom: 10px;">
+          <button class="btn btn-teal" id="btnCam" onclick="toggleCamera()">Caméra Scan</button>
+          <button class="btn btn-outline" onclick="openSearchBox()">Fin code-barres</button>
+        </div>
+        <div id="reader"></div>
+
+        <div id="searchBox" class="hidden" style="margin-bottom: 10px;">
+          <label>Chercher par fin de code-barres (ex: 4512)</label>
+          <input type="text" inputmode="numeric" id="tailInput" placeholder="Derniers 4-6 chiffres..." oninput="searchTail()" />
+          <div class="search-results" id="tailResults"></div>
+        </div>
+
+        <label>Code-barres</label>
+        <input type="text" inputmode="numeric" id="barcode" placeholder="Scanner ou saisir le code-barres" oninput="lookupBarcode()" />
+
+        <div class="product-box">
+          <div class="product-name" id="prodName">—</div>
+          <div class="product-meta" id="prodMeta">Prix: —</div>
+        </div>
+
+        <div class="row-2" style="margin-bottom: 10px;">
+          <div>
+            <label>Date d'expiration</label>
+            <input type="date" id="expDate" />
+          </div>
+          <div>
+            <label>Quantité</label>
+            <input type="number" inputmode="numeric" id="qty" value="1" min="1" />
+          </div>
+        </div>
+
+        <div class="row-2" style="margin-bottom: 10px;">
+          <div>
+            <label>Employé</label>
+            <select id="employee">
+              <option value="Didier">Didier</option><option value="Boubacar">Boubacar</option><option value="Soule">Soule</option><option value="Aboulaye">Aboulaye</option>
+            </select>
+          </div>
+          <div>
+            <label>Type mouvement</label>
+            <select id="movement">
+              <option value="Inventaire">Inventaire</option>
+              <option value="Réception">Réception</option>
+              <option value="Ajustement">Ajustement</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="row-2" style="margin-bottom: 12px;">
+          <div>
+            <label>Action prise</label>
+            <select id="action">
+              <option value="">—</option>
+              <option value="En rayon">En rayon</option>
+              <option value="Promo">Promo</option>
+              <option value="Retour fournisseur">Retour fournisseur</option>
+              <option value="Jeté">Jeté</option>
+              <option value="À vérifier">À vérifier</option>
+            </select>
+          </div>
+          <div>
+            <label>Lot / Arrivage</label>
+            <input type="text" id="lot" placeholder="Ex: BL-104" />
+          </div>
+        </div>
+
+        <div style="margin-bottom: 12px;">
+          <label>Remarques</label>
+          <input type="text" id="notes" placeholder="Optionnel" />
+        </div>
+
+        <button class="btn btn-primary" onclick="addEntry()">Ajouter à la liste</button>
+      </div>
+    </div>
+
+    <!-- TAB 2: LIST -->
+    <div id="tab-list" class="hidden">
+      <div class="card">
+        <div class="row-2" style="margin-bottom: 10px;">
+          <button class="btn btn-teal" onclick="exportCSV()">Export CSV (Excel)</button>
+          <button class="btn btn-danger" onclick="clearAll()">Vider la liste</button>
+        </div>
+        <div class="product-meta">Astuce : importez le CSV dans Excel (OneDrive) puis copiez les lignes dans « Suivi des Dates ».</div>
+      </div>
+      <div id="entriesContainer"></div>
+    </div>
+
+    <!-- TAB 3: DASHBOARD -->
+    <div id="tab-dash" class="hidden">
+      <div class="card">
+        <div class="kpi-grid">
+          <div class="kpi"><div class="val" id="kTotal">0</div><div class="lbl">TOTAL LOTS</div></div>
+          <div class="kpi"><div class="val" id="kNoDate">0</div><div class="lbl">SANS DATE</div></div>
+          <div class="kpi"><div class="val" style="color:var(--red-tx)" id="kExp">0</div><div class="lbl">EXPIRÉ</div></div>
+          <div class="kpi"><div class="val" style="color:var(--orange-tx)" id="kSoon">0</div><div class="lbl">0–30 JOURS</div></div>
+        </div>
+      </div>
+      <div class="card" id="empSummary"></div>
+    </div>
+  </div>
+
+  <div class="toast" id="toast"></div>
+
+  <script>
+    let CATALOG = {};
+    let ENTRIES = JSON.parse(localStorage.getItem('lyne_entries_v1') || '[]');
+    let scanner = null;
+    let camRunning = false;
+
+    function showToast(msg) {
+      const t = document.getElementById('toast');
+      t.textContent = msg;
+      t.classList.add('show');
+      setTimeout(() => t.classList.remove('show'), 2200);
+    }
+
+    async function loadCatalog() {
+      try {
+        const res = await fetch('lyne_catalog.json');
+        CATALOG = await res.json();
+        localStorage.setItem('lyne_catalog_cache', JSON.stringify(CATALOG));
+        document.getElementById('catalogStatus').textContent =
+          `Catalogue prêt (${Object.keys(CATALOG).length} codes-barres)`;
+      } catch (e) {
+        const cached = localStorage.getItem('lyne_catalog_cache');
+        if (cached) {
+          CATALOG = JSON.parse(cached);
+          document.getElementById('catalogStatus').textContent =
+            `Mode hors-ligne (${Object.keys(CATALOG).length} codes-barres)`;
+        } else {
+          document.getElementById('catalogStatus').textContent =
+            'Placez lyne_catalog.json dans le même dossier';
+        }
+      }
+    }
+
+    function lookupBarcode() {
+      const code = document.getElementById('barcode').value.trim();
+      const nameEl = document.getElementById('prodName');
+      const metaEl = document.getElementById('prodMeta');
+      if (!code) {
+        nameEl.textContent = '—';
+        nameEl.className = 'product-name';
+        metaEl.textContent = 'Prix: —';
+        return null;
+      }
+      const hit = CATALOG[code];
+      if (hit) {
+        nameEl.textContent = hit[0];
+        nameEl.className = 'product-name';
+        metaEl.textContent = `Prix de vente: ${Number(hit[1]).toLocaleString('fr-FR')}`;
+        return { name: hit[0], price: hit[1] };
+      } else {
+        nameEl.textContent = 'Article non trouvé';
+        nameEl.className = 'product-name not-found';
+        metaEl.textContent = 'Ajoutez une note en Remarques';
+        return { name: 'Article non trouvé', price: '' };
+      }
+    }
+
+    function openSearchBox() {
+      const box = document.getElementById('searchBox');
+      box.classList.toggle('hidden');
+      if (!box.classList.contains('hidden')) document.getElementById('tailInput').focus();
+    }
+
+    function searchTail() {
+      const tail = document.getElementById('tailInput').value.trim();
+      const resEl = document.getElementById('tailResults');
+      if (tail.length < 3) { resEl.innerHTML = ''; return; }
+      const matches = [];
+      for (const [bc, val] of Object.entries(CATALOG)) {
+        if (bc.endsWith(tail)) {
+          matches.push([bc, val[0]]);
+          if (matches.length >= 15) break;
+        }
+      }
+      resEl.innerHTML = matches.length
+        ? matches.map(([bc, nm]) =>
+            `<div class="search-row" onclick="pickBarcode('${bc}')"><span><b>${nm}</b></span><span>${bc}</span></div>`
+          ).join('')
+        : '<div class="search-row">Aucun résultat</div>';
+    }
+
+    function pickBarcode(bc) {
+      document.getElementById('barcode').value = bc;
+      document.getElementById('searchBox').classList.add('hidden');
+      lookupBarcode();
+      showToast('Code-barres sélectionné');
+    }
+
+    async function toggleCamera() {
+      const btn = document.getElementById('btnCam');
+      const reader = document.getElementById('reader');
+      if (!camRunning) {
+        reader.style.display = 'block';
+        scanner = new Html5Qrcode('reader');
+        try {
+          await scanner.start(
+            { facingMode: 'environment' },
+            { fps: 10, qrbox: { width: 260, height: 120 } },
+            (decodedText) => {
+              document.getElementById('barcode').value = decodedText.trim();
+              lookupBarcode();
+              showToast('Scanné: ' + decodedText.trim());
+            },
+            () => {}
+          );
+          camRunning = true;
+          btn.textContent = 'Stop Caméra';
+        } catch (err) {
+          showToast('Erreur caméra (autorisez l’accès)');
+          reader.style.display = 'none';
+        }
+      } else {
+        await scanner.stop();
+        scanner.clear();
+        camRunning = false;
+        reader.style.display = 'none';
+        btn.textContent = 'Caméra Scan';
+      }
+    }
+
+    function computeStatus(expStr) {
+      if (!expStr) return { days: '', status: 'Sans date', cls: 'b-nodate' };
+      const today = new Date();
+      today.setHours(0,0,0,0);
+      const exp = new Date(expStr + 'T00:00:00');
+      const days = Math.round((exp - today) / 86400000);
+      if (days < 0) return { days, status: 'Expiré', cls: 'b-exp' };
+      if (days <= 30) return { days, status: 'Bientôt expiré', cls: 'b-soon' };
+      if (days <= 60) return { days, status: 'Alerte', cls: 'b-alert' };
+      return { days, status: 'Valide', cls: 'b-ok' };
+    }
+
+    function addEntry() {
+      const barcode = document.getElementById('barcode').value.trim();
+      if (!barcode) { showToast('Scannez un code-barres'); return; }
+      const info = lookupBarcode() || { name: 'Article non trouvé', price: '' };
+      const expDate = document.getElementById('expDate').value;
+      const qty = Number(document.getElementById('qty').value || 1);
+      const employee = document.getElementById('employee').value;
+      const movement = document.getElementById('movement').value;
+      const action = document.getElementById('action').value;
+      const lot = document.getElementById('lot').value.trim();
+      const notes = document.getElementById('notes').value.trim();
+
+      const now = new Date();
+      const month = now.toISOString().slice(0, 7);
+
+      ENTRIES.unshift({
+        id: Date.now(),
+        barcode,
+        name: info.name,
+        price: info.price,
+        expDate,
+        qty,
+        month,
+        employee,
+        movement,
+        action,
+        lot,
+        notes
+      });
+      localStorage.setItem('lyne_entries_v1', JSON.stringify(ENTRIES));
+      renderAll();
+      document.getElementById('barcode').value = '';
+      document.getElementById('expDate').value = '';
+      document.getElementById('qty').value = '1';
+      document.getElementById('lot').value = '';
+      document.getElementById('notes').value = '';
+      lookupBarcode();
+      showToast('Ajouté !');
+    }
+
+    function deleteEntry(id) {
+      ENTRIES = ENTRIES.filter(e => e.id !== id);
+      localStorage.setItem('lyne_entries_v1', JSON.stringify(ENTRIES));
+      renderAll();
+    }
+
+    function clearAll() {
+      if (!ENTRIES.length) return;
+      if (confirm('Vider toute la liste locale ?')) {
+        ENTRIES = [];
+        localStorage.setItem('lyne_entries_v1', '[]');
+        renderAll();
+      }
+    }
+
+    function exportCSV() {
+      if (!ENTRIES.length) { showToast('Liste vide'); return; }
+      const headers = [
+        'Code-barres','Nom article','Date expiration','Quantite','Mois inventaire',
+        'Jours restants','Statut','Prix vente','Valeur totale','Employe',
+        'Action prise','Type mouvement','Lot / Arrivage','Remarques'
+      ];
+      const rows = ENTRIES.map(e => {
+        const st = computeStatus(e.expDate);
+        const totalVal = (e.price !== '' && e.qty) ? (Number(e.price) * Number(e.qty)) : '';
+        const expFr = e.expDate ? e.expDate.split('-').reverse().join('/') : '';
+        return [
+          e.barcode, e.name, expFr, e.qty, e.month,
+          st.days, st.status, e.price, totalVal, e.employee,
+          e.action, e.movement, e.lot, e.notes
+        ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';');
+      });
+      const csv = '﻿' + [headers.join(';'), ...rows].join('
+');
+      const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+      const url = URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = `LYNE_MARKET_Scan_${new Date().toISOString().slice(0,10)}.csv`;
+      a.click();
+      URL.revokeObjectURL(url);
+      showToast('CSV téléchargé');
+    }
+
+    function renderAll() {
+      document.getElementById('countBadge').textContent = ENTRIES.length;
+      const cont = document.getElementById('entriesContainer');
+      if (!ENTRIES.length) {
+        cont.innerHTML = '<div class="card" style="text-align:center;color:var(--muted)">Aucun article scanné</div>';
+      } else {
+        cont.innerHTML = ENTRIES.map(e => {
+          const st = computeStatus(e.expDate);
+          return `
+            <div class="item-card">
+              <div class="item-top">
+                <div>
+                  <div class="item-title">${e.name}</div>
+                  <div class="item-sub">${e.barcode} • Qté: <b>${e.qty}</b> • Exp: <b>${e.expDate || 'Sans date'}</b></div>
+                  <div class="item-sub">${e.employee} • ${e.movement} ${e.action ? '• ' + e.action : ''}</div>
+                </div>
+                <div style="text-align:right">
+                  <span class="badge ${st.cls}">${st.status}</span><br/>
+                  <button class="btn btn-danger btn-sm" style="margin-top:6px" onclick="deleteEntry(${e.id})">Suppr.</button>
+                </div>
+              </div>
+            </div>
+          `;
+        }).join('');
+      }
+
+      let noDate = 0, exp = 0, soon = 0;
+      const byEmp = {};
+      for (const e of ENTRIES) {
+        const st = computeStatus(e.expDate);
+        if (st.status === 'Sans date') noDate++;
+        else if (st.status === 'Expiré') exp++;
+        else if (st.status === 'Bientôt expiré') soon++;
+        byEmp[e.employee] = (byEmp[e.employee] || 0) + 1;
+      }
+      document.getElementById('kTotal').textContent = ENTRIES.length;
+      document.getElementById('kNoDate').textContent = noDate;
+      document.getElementById('kExp').textContent = exp;
+      document.getElementById('kSoon').textContent = soon;
+
+      const empHtml = Object.entries(byEmp).map(([k, v]) => `<div class="search-row"><span><b>${k}</b></span><span>${v} lots</span></div>`).join('');
+      document.getElementById('empSummary').innerHTML = '<b>Par employé</b>' + (empHtml || '<div class="product-meta">Aucune donnée</div>');
+    }
+
+    function switchTab(name) {
+      ['scan','list','dash'].forEach(t => {
+        document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+      });
+      document.querySelectorAll('.tab').forEach((el, i) => {
+        el.classList.toggle('active', ['scan','list','dash'][i] === name);
+      });
+    }
+
+    loadCatalog();
+    renderAll();
+  </script>
+</body>
+</html>
