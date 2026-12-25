@@ -292,7 +292,7 @@
           <button class="btn btn-teal" onclick="exportCSV()">Export CSV (Excel)</button>
           <button class="btn btn-danger" onclick="clearAll()">Vider la liste</button>
         </div>
-        <div class="product-meta">Astuce : utilisez WhatsApp pour un envoi rapide, ou importez le CSV dans Excel (OneDrive).</div>
+        <div class="product-meta">CSV séparé par virgules (,) en UTF-8 BOM. Si Excel affiche tout en une colonne : Données → Convertir.</div>
       </div>
       <div id="entriesContainer"></div>
     </div>
@@ -317,8 +317,9 @@
     // =========================================================
     // CONFIGURATION (اختياري): ضع رابط Google Apps Script هنا
     // =========================================================
-    const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbzgWMrMKqQ9S9ZC7-P8av3QYv_fm4sv6tdMbg1cV1EOnZEuwl7rE0af3pumXScOWs7pZw/exec"; // مثال: "https://script.google.com/macros/s/XXXX/exec"
+     const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbzgWMrMKqQ9S9ZC7-P8av3QYv_fm4sv6tdMbg1cV1EOnZEuwl7rE0af3pumXScOWs7pZw/exec"; // مثال: "https://script.google.com/macros/s/XXXX/exec"
     const WHATSAPP_PHONE = "2250779687954";   // اختياري: مثال "2250700000000" (بدون + أو مسافات)
+
 
     let CATALOG = {};
     let ENTRIES = JSON.parse(localStorage.getItem('lyne_entries_v1') || '[]');
@@ -337,6 +338,25 @@
       if (!el) return;
       el.textContent = text;
       el.className = 'sync-status ' + (cls || '');
+    }
+
+    function formatDateDDMMYYYY(dateObjOrIso) {
+      if (!dateObjOrIso) return '';
+      if (typeof dateObjOrIso === 'string') {
+        if (/^\d{4}-\d{2}-\d{2}$/.test(dateObjOrIso)) {
+          const [y, m, d] = dateObjOrIso.split('-');
+          return `${d}/${m}/${y}`;
+        }
+        if (/^\d{4}-\d{2}$/.test(dateObjOrIso)) {
+          const [y, m] = dateObjOrIso.split('-');
+          return `01/${m}/${y}`;
+        }
+        return dateObjOrIso;
+      }
+      const d = String(dateObjOrIso.getDate()).padStart(2, '0');
+      const m = String(dateObjOrIso.getMonth() + 1).padStart(2, '0');
+      const y = dateObjOrIso.getFullYear();
+      return `${d}/${m}/${y}`;
     }
 
     async function loadCatalog() {
@@ -464,9 +484,9 @@
       const payload = {
         barcode: entry.barcode,
         name: entry.name,
-        expDate: entry.expDate || '',
+        expDate: entry.expDate ? formatDateDDMMYYYY(entry.expDate) : '',
         qty: entry.qty,
-        month: entry.month,
+        month: formatDateDDMMYYYY(entry.month),
         daysLeft: st.days,
         status: st.status,
         price: entry.price,
@@ -552,15 +572,16 @@
 
     function sendWhatsApp() {
       if (!ENTRIES.length) { showToast('Liste vide'); return; }
-      const dateStr = new Date().toLocaleDateString('fr-FR');
+      const dateStr = formatDateDDMMYYYY(new Date());
       let msg = `*LYNE MARKET — Suivi Dates (${dateStr})*\n`;
       msg += `Total: ${ENTRIES.length} lots\n\n`;
       ENTRIES.forEach((e, idx) => {
         const st = computeStatus(e.expDate);
-        const expFr = e.expDate ? e.expDate.split('-').reverse().join('/') : 'Sans date';
+        const expFr = e.expDate ? formatDateDDMMYYYY(e.expDate) : 'Sans date';
+        const invFr = formatDateDDMMYYYY(e.month);
         msg += `${idx + 1}. *${e.name}*\n`;
         msg += `   Code: ${e.barcode} | Qté: ${e.qty}\n`;
-        msg += `   Exp: ${expFr} (${st.status}) | Emp: ${e.employee}`;
+        msg += `   Exp: ${expFr} (${st.status}) | Inv: ${invFr} | Emp: ${e.employee}`;
         if (e.action) msg += ` | Action: ${e.action}`;
         if (e.notes) msg += `\n   Note: ${e.notes}`;
         msg += `\n\n`;
@@ -574,6 +595,7 @@
 
     function exportCSV() {
       if (!ENTRIES.length) { showToast('Liste vide'); return; }
+      const sep = ',';
       const headers = [
         'Code-barres','Nom article','Date expiration','Quantite','Mois inventaire',
         'Jours restants','Statut','Prix vente','Valeur totale','Employe',
@@ -582,14 +604,15 @@
       const rows = ENTRIES.map(e => {
         const st = computeStatus(e.expDate);
         const totalVal = (e.price !== '' && e.qty) ? (Number(e.price) * Number(e.qty)) : '';
-        const expFr = e.expDate ? e.expDate.split('-').reverse().join('/') : '';
+        const expFr = e.expDate ? formatDateDDMMYYYY(e.expDate) : '';
+        const invFr = formatDateDDMMYYYY(e.month);
         return [
-          e.barcode, e.name, expFr, e.qty, e.month,
+          e.barcode, e.name, expFr, e.qty, invFr,
           st.days, st.status, e.price, totalVal, e.employee,
           e.action, e.movement, e.lot, e.notes
-        ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(';');
+        ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(sep);
       });
-      const csv = '\ufeff' + [headers.join(';'), ...rows].join('\n');
+      const csv = '\ufeff' + [headers.join(sep), ...rows].join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -608,12 +631,13 @@
       } else {
         cont.innerHTML = ENTRIES.map(e => {
           const st = computeStatus(e.expDate);
+          const expFr = e.expDate ? formatDateDDMMYYYY(e.expDate) : 'Sans date';
           return `
             <div class="item-card">
               <div class="item-top">
                 <div>
                   <div class="item-title">${e.name}</div>
-                  <div class="item-sub">${e.barcode} • Qté: <b>${e.qty}</b> • Exp: <b>${e.expDate || 'Sans date'}</b></div>
+                  <div class="item-sub">${e.barcode} • Qté: <b>${e.qty}</b> • Exp: <b>${expFr}</b></div>
                   <div class="item-sub">${e.employee} • ${e.movement} ${e.action ? '• ' + e.action : ''}</div>
                 </div>
                 <div style="text-align:right">
