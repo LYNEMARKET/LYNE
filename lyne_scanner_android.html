@@ -10,6 +10,7 @@
       --navy: #1e3a5f;
       --navy-dark: #0f243d;
       --teal: #0f766e;
+      --wa: #16a34a;
       --bg: #f1f5f9;
       --card: #ffffff;
       --text: #0f172a;
@@ -95,6 +96,7 @@
     }
     .btn-primary { background: var(--navy); color: #fff; }
     .btn-teal { background: var(--teal); color: #fff; }
+    .btn-wa { background: var(--wa); color: #fff; }
     .btn-outline { background: #fff; color: var(--navy); border: 1.5px solid var(--navy); }
     .btn-danger { background: #fee2e2; color: #991b1b; }
     .btn-sm { padding: 7px 10px; font-size: 12px; width: auto; border-radius: 8px; }
@@ -178,6 +180,14 @@
       cursor: pointer;
     }
     .search-row:active { background: #e2e8f0; }
+    .sync-status {
+      font-size: 11px;
+      font-weight: 700;
+      margin-top: 4px;
+    }
+    .sync-ok { color: var(--green-tx); }
+    .sync-err { color: var(--red-tx); }
+    .sync-wait { color: var(--orange-tx); }
   </style>
 </head>
 <body>
@@ -268,17 +278,21 @@
         </div>
 
         <button class="btn btn-primary" onclick="addEntry()">Ajouter à la liste</button>
+        <div class="sync-status" id="syncStatus"></div>
       </div>
     </div>
 
     <!-- TAB 2: LIST -->
     <div id="tab-list" class="hidden">
       <div class="card">
+        <div style="margin-bottom: 10px;">
+          <button class="btn btn-wa" onclick="sendWhatsApp()">Envoyer par WhatsApp</button>
+        </div>
         <div class="row-2" style="margin-bottom: 10px;">
           <button class="btn btn-teal" onclick="exportCSV()">Export CSV (Excel)</button>
           <button class="btn btn-danger" onclick="clearAll()">Vider la liste</button>
         </div>
-        <div class="product-meta">Astuce : importez le CSV dans Excel (OneDrive) puis copiez les lignes dans « Suivi des Dates ».</div>
+        <div class="product-meta">Astuce : utilisez WhatsApp pour un envoi rapide, ou importez le CSV dans Excel (OneDrive).</div>
       </div>
       <div id="entriesContainer"></div>
     </div>
@@ -300,6 +314,12 @@
   <div class="toast" id="toast"></div>
 
   <script>
+    // =========================================================
+    // CONFIGURATION (اختياري): ضع رابط Google Apps Script هنا
+    // =========================================================
+    const GOOGLE_SHEET_URL = ""; // مثال: "https://script.google.com/macros/s/XXXX/exec"
+    const WHATSAPP_PHONE = "";   // اختياري: مثال "2250700000000" (بدون + أو مسافات)
+
     let CATALOG = {};
     let ENTRIES = JSON.parse(localStorage.getItem('lyne_entries_v1') || '[]');
     let scanner = null;
@@ -310,6 +330,13 @@
       t.textContent = msg;
       t.classList.add('show');
       setTimeout(() => t.classList.remove('show'), 2200);
+    }
+
+    function setSyncStatus(text, cls) {
+      const el = document.getElementById('syncStatus');
+      if (!el) return;
+      el.textContent = text;
+      el.className = 'sync-status ' + (cls || '');
     }
 
     async function loadCatalog() {
@@ -431,6 +458,39 @@
       return { days, status: 'Valide', cls: 'b-ok' };
     }
 
+    async function syncToGoogleSheet(entry) {
+      if (!GOOGLE_SHEET_URL) return;
+      const st = computeStatus(entry.expDate);
+      const payload = {
+        barcode: entry.barcode,
+        name: entry.name,
+        expDate: entry.expDate || '',
+        qty: entry.qty,
+        month: entry.month,
+        daysLeft: st.days,
+        status: st.status,
+        price: entry.price,
+        totalValue: (entry.price !== '' && entry.qty) ? (Number(entry.price) * Number(entry.qty)) : '',
+        employee: entry.employee,
+        action: entry.action,
+        movement: entry.movement,
+        lot: entry.lot,
+        notes: entry.notes
+      };
+      setSyncStatus('Envoi vers Google Sheets...', 'sync-wait');
+      try {
+        await fetch(GOOGLE_SHEET_URL, {
+          method: 'POST',
+          mode: 'no-cors',
+          headers: { 'Content-Type': 'text/plain;charset=utf-8' },
+          body: JSON.stringify(payload)
+        });
+        setSyncStatus('Synchronisé avec Google Sheets ✓', 'sync-ok');
+      } catch (err) {
+        setSyncStatus('Sauvegardé localement (hors-ligne)', 'sync-err');
+      }
+    }
+
     function addEntry() {
       const barcode = document.getElementById('barcode').value.trim();
       if (!barcode) { showToast('Scannez un code-barres'); return; }
@@ -446,7 +506,7 @@
       const now = new Date();
       const month = now.toISOString().slice(0, 7);
 
-      ENTRIES.unshift({
+      const entry = {
         id: Date.now(),
         barcode,
         name: info.name,
@@ -459,9 +519,13 @@
         action,
         lot,
         notes
-      });
+      };
+
+      ENTRIES.unshift(entry);
       localStorage.setItem('lyne_entries_v1', JSON.stringify(ENTRIES));
       renderAll();
+      syncToGoogleSheet(entry);
+
       document.getElementById('barcode').value = '';
       document.getElementById('expDate').value = '';
       document.getElementById('qty').value = '1';
@@ -484,6 +548,28 @@
         localStorage.setItem('lyne_entries_v1', '[]');
         renderAll();
       }
+    }
+
+    function sendWhatsApp() {
+      if (!ENTRIES.length) { showToast('Liste vide'); return; }
+      const dateStr = new Date().toLocaleDateString('fr-FR');
+      let msg = `*LYNE MARKET — Suivi Dates (${dateStr})*\n`;
+      msg += `Total: ${ENTRIES.length} lots\n\n`;
+      ENTRIES.forEach((e, idx) => {
+        const st = computeStatus(e.expDate);
+        const expFr = e.expDate ? e.expDate.split('-').reverse().join('/') : 'Sans date';
+        msg += `${idx + 1}. *${e.name}*\n`;
+        msg += `   Code: ${e.barcode} | Qté: ${e.qty}\n`;
+        msg += `   Exp: ${expFr} (${st.status}) | Emp: ${e.employee}`;
+        if (e.action) msg += ` | Action: ${e.action}`;
+        if (e.notes) msg += `\n   Note: ${e.notes}`;
+        msg += `\n\n`;
+      });
+      const encoded = encodeURIComponent(msg.trim());
+      const url = WHATSAPP_PHONE
+        ? `https://wa.me/${WHATSAPP_PHONE}?text=${encoded}`
+        : `https://wa.me/?text=${encoded}`;
+      window.open(url, '_blank');
     }
 
     function exportCSV() {
