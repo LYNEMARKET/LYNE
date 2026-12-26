@@ -20,8 +20,8 @@
       --red-tx: #991b1b;
       --orange-bg: #ffedd5;
       --orange-tx: #9a3412;
-      --yellow-bg: #fef9c3;
-      --yellow-tx: #854d0e;
+      --blue-bg: #dbeafe;
+      --blue-tx: #1e40af;
       --green-bg: #dcfce7;
       --green-tx: #166534;
     }
@@ -62,6 +62,7 @@
       border: none;
       background: none;
       border-bottom: 3px solid transparent;
+      cursor: pointer;
     }
     .tab.active { color: var(--navy); border-bottom-color: var(--navy); }
     .container { padding: 12px; max-width: 680px; margin: 0 auto; }
@@ -138,7 +139,7 @@
     }
     .b-exp { background: var(--red-bg); color: var(--red-tx); }
     .b-soon { background: var(--orange-bg); color: var(--orange-tx); }
-    .b-alert { background: var(--yellow-bg); color: var(--yellow-tx); }
+    .b-alert { background: var(--blue-bg); color: var(--blue-tx); }
     .b-ok { background: var(--green-bg); color: var(--green-tx); }
     .b-nodate { background: #e2e8f0; color: #334155; }
     .item-card {
@@ -183,7 +184,7 @@
     .sync-status {
       font-size: 11px;
       font-weight: 700;
-      margin-top: 4px;
+      margin-top: 6px;
     }
     .sync-ok { color: var(--green-tx); }
     .sync-err { color: var(--red-tx); }
@@ -233,7 +234,7 @@
           </div>
           <div>
             <label>Quantité</label>
-            <input type="number" inputmode="numeric" id="qty" value="1" min="1" />
+            <input type="number" inputmode="numeric" id="qty" value="1" min="0" />
           </div>
         </div>
 
@@ -241,7 +242,12 @@
           <div>
             <label>Employé</label>
             <select id="employee" onchange="savePrefs()">
-              <option value="MoE">Moe</option><option value="Daouda">Daouda</option><option value="Didier">Didier</option><option value="Boubacar">Boubacar</option><option value="Soule">Soule</option><option value="Aboulaye">Aboulaye</option>
+              <option value="MoE">Moe</option>
+              <option value="Daouda">Daouda</option>
+              <option value="Didier">Didier</option>
+              <option value="Boubacar">Boubacar</option>
+              <option value="Soule">Soule</option>
+              <option value="Aboulaye">Aboulaye</option>
             </select>
           </div>
           <div>
@@ -319,19 +325,41 @@
   <div class="toast" id="toast"></div>
 
   <script>
-    // =========================================================
-    // CONFIGURATION (اختياري): ضع رابط Google Apps Script هنا
-    // =========================================================
     const GOOGLE_SHEET_URL = "https://script.google.com/macros/s/AKfycbzgWMrMKqQ9S9ZC7-P8av3QYv_fm4sv6tdMbg1cV1EOnZEuwl7rE0af3pumXScOWs7pZw/exec";
     const WHATSAPP_PHONE = "2250779687954";
 
     let CATALOG = {};
-    let ENTRIES = JSON.parse(localStorage.getItem('lyne_entries_v1') || '[]');
-    let QUEUE = JSON.parse(localStorage.getItem('lyne_queue_v1') || '[]');
+    let ENTRIES = safeLoadJSON('lyne_entries_v1', []);
+    let QUEUE = safeLoadJSON('lyne_queue_v1', []);
     let lastScan = { code: '', time: 0 };
     let audioCtx = null;
     let scanner = null;
     let camRunning = false;
+    let flushingQueue = false;
+
+    function safeLoadJSON(key, fallback) {
+      try {
+        const raw = localStorage.getItem(key);
+        return raw ? JSON.parse(raw) : fallback;
+      } catch (e) {
+        return fallback;
+      }
+    }
+
+    function saveStorage(key, value) {
+      try {
+        localStorage.setItem(key, JSON.stringify(value));
+      } catch (e) {}
+    }
+
+    function escapeHtml(str) {
+      return String(str ?? '')
+        .replace(/&/g, '&amp;')
+        .replace(/</g, '&lt;')
+        .replace(/>/g, '&gt;')
+        .replace(/"/g, '&quot;')
+        .replace(/'/g, '&#39;');
+    }
 
     function beep() {
       try {
@@ -350,14 +378,14 @@
     }
 
     function savePrefs() {
-      localStorage.setItem('lyne_prefs_v1', JSON.stringify({
+      saveStorage('lyne_prefs_v1', {
         employee: document.getElementById('employee').value,
         movement: document.getElementById('movement').value
-      }));
+      });
     }
 
     function loadPrefs() {
-      const p = JSON.parse(localStorage.getItem('lyne_prefs_v1') || '{}');
+      const p = safeLoadJSON('lyne_prefs_v1', {});
       if (p.employee) document.getElementById('employee').value = p.employee;
       if (p.movement) document.getElementById('movement').value = p.movement;
     }
@@ -370,7 +398,8 @@
       const t = document.getElementById('toast');
       t.textContent = msg;
       t.classList.add('show');
-      setTimeout(() => t.classList.remove('show'), 2200);
+      clearTimeout(showToast._timer);
+      showToast._timer = setTimeout(() => t.classList.remove('show'), 2200);
     }
 
     function setSyncStatus(text, cls) {
@@ -408,15 +437,16 @@
 
     async function loadCatalog() {
       try {
-        const res = await fetch('lyne_catalog.json');
+        const res = await fetch('lyne_catalog.json', { cache: 'no-store' });
+        if (!res.ok) throw new Error('HTTP ' + res.status);
         CATALOG = await res.json();
-        localStorage.setItem('lyne_catalog_cache', JSON.stringify(CATALOG));
+        saveStorage('lyne_catalog_cache', CATALOG);
         document.getElementById('catalogStatus').textContent =
           `Catalogue prêt (${Object.keys(CATALOG).length} codes-barres)`;
       } catch (e) {
-        const cached = localStorage.getItem('lyne_catalog_cache');
-        if (cached) {
-          CATALOG = JSON.parse(cached);
+        const cached = safeLoadJSON('lyne_catalog_cache', null);
+        if (cached && typeof cached === 'object') {
+          CATALOG = cached;
           document.getElementById('catalogStatus').textContent =
             `Mode hors-ligne (${Object.keys(CATALOG).length} codes-barres)`;
         } else {
@@ -440,14 +470,16 @@
       if (hit) {
         nameEl.textContent = hit[0];
         nameEl.className = 'product-name';
-        metaEl.textContent = `Prix de vente: ${Number(hit[1]).toLocaleString('fr-FR')}`;
+        const priceNum = Number(hit[1]);
+        metaEl.textContent = Number.isFinite(priceNum)
+          ? `Prix de vente: ${priceNum.toLocaleString('fr-FR')}`
+          : 'Prix: —';
         return { name: hit[0], price: hit[1] };
-      } else {
-        nameEl.textContent = 'Article non trouvé';
-        nameEl.className = 'product-name not-found';
-        metaEl.textContent = 'Ajoutez une note en Remarques';
-        return { name: 'Article non trouvé', price: '' };
       }
+      nameEl.textContent = 'Article non trouvé';
+      nameEl.className = 'product-name not-found';
+      metaEl.textContent = 'Ajoutez une note en Remarques';
+      return { name: 'Article non trouvé', price: '' };
     }
 
     function openSearchBox() {
@@ -469,7 +501,7 @@
       }
       resEl.innerHTML = matches.length
         ? matches.map(([bc, nm]) =>
-            `<div class="search-row" onclick="pickBarcode('${bc}')"><span><b>${nm}</b></span><span>${bc}</span></div>`
+            `<div class="search-row" onclick="pickBarcode('${escapeHtml(bc)}')"><span><b>${escapeHtml(nm)}</b></span><span>${escapeHtml(bc)}</span></div>`
           ).join('')
         : '<div class="search-row">Aucun résultat</div>';
     }
@@ -484,6 +516,12 @@
     async function toggleCamera() {
       const btn = document.getElementById('btnCam');
       const reader = document.getElementById('reader');
+
+      if (typeof Html5Qrcode === 'undefined') {
+        showToast('Librairie caméra indisponible (vérifiez la connexion)');
+        return;
+      }
+
       if (!camRunning) {
         reader.style.display = 'block';
         scanner = new Html5Qrcode('reader');
@@ -492,33 +530,47 @@
             { facingMode: 'environment' },
             { fps: 10, qrbox: { width: 260, height: 120 } },
             (decodedText) => {
-              document.getElementById('barcode').value = decodedText.trim();
+              const clean = String(decodedText || '').trim();
+              if (!clean) return;
+              document.getElementById('barcode').value = clean;
               lookupBarcode();
               beep();
-              showToast('Scanné: ' + decodedText.trim());
+              showToast('Scanné: ' + clean);
             },
             () => {}
           );
           camRunning = true;
           btn.textContent = 'Stop Caméra';
         } catch (err) {
-          showToast('Erreur caméra (autorisez l’accès)');
+          camRunning = false;
           reader.style.display = 'none';
+          btn.textContent = 'Caméra Scan';
+          try { await scanner.clear(); } catch (e) {}
+          scanner = null;
+          showToast('Erreur caméra (autorisez l’accès)');
         }
       } else {
-        await scanner.stop();
-        scanner.clear();
+        btn.disabled = true;
+        try {
+          if (scanner) {
+            await scanner.stop();
+            await scanner.clear();
+          }
+        } catch (e) {}
+        scanner = null;
         camRunning = false;
         reader.style.display = 'none';
         btn.textContent = 'Caméra Scan';
+        btn.disabled = false;
       }
     }
 
     function computeStatus(expStr) {
       if (!expStr) return { days: '', status: 'Sans date', cls: 'b-nodate' };
       const today = new Date();
-      today.setHours(0,0,0,0);
+      today.setHours(0, 0, 0, 0);
       const exp = new Date(expStr + 'T00:00:00');
+      if (Number.isNaN(exp.getTime())) return { days: '', status: 'Sans date', cls: 'b-nodate' };
       const days = Math.round((exp - today) / 86400000);
       if (days < 0) return { days, status: 'Expiré', cls: 'b-exp' };
       if (days <= 30) return { days, status: 'Bientôt expiré', cls: 'b-soon' };
@@ -526,8 +578,34 @@
       return { days, status: 'Valide', cls: 'b-ok' };
     }
 
+    function buildPayload(entry) {
+      const st = computeStatus(entry.expDate);
+      const hasPrice = entry.price !== '' && entry.price !== null && entry.price !== undefined && !Number.isNaN(Number(entry.price));
+      const qtyNum = Number(entry.qty);
+      const totalValue = (hasPrice && Number.isFinite(qtyNum)) ? (Number(entry.price) * qtyNum) : '';
+
+      return {
+        requestId: entry.requestId,
+        barcode: entry.barcode,
+        name: entry.name,
+        expDate: entry.expDate ? formatDateDDMMYYYY(entry.expDate) : '',
+        qty: Number.isFinite(qtyNum) ? qtyNum : 0,
+        month: formatDateDDMMYYYY(entry.invDate || entry.month),
+        daysLeft: st.days,
+        status: st.status,
+        price: hasPrice ? Number(entry.price) : '',
+        totalValue,
+        employee: entry.employee,
+        action: entry.action,
+        movement: entry.movement,
+        lot: entry.lot,
+        notes: entry.notes
+      };
+    }
+
     async function postPayload(payload) {
       if (!GOOGLE_SHEET_URL) return false;
+      if (!navigator.onLine) throw new Error('OFFLINE');
       await fetch(GOOGLE_SHEET_URL, {
         method: 'POST',
         mode: 'no-cors',
@@ -537,53 +615,44 @@
       return true;
     }
 
-    function buildPayload(entry) {
-      const st = computeStatus(entry.expDate);
-      return {
-        requestId: entry.requestId,
-        barcode: entry.barcode,
-        name: entry.name,
-        expDate: entry.expDate ? formatDateDDMMYYYY(entry.expDate) : '',
-        qty: entry.qty,
-        month: formatDateDDMMYYYY(entry.invDate || entry.month),
-        daysLeft: st.days,
-        status: st.status,
-        price: entry.price,
-        totalValue: (entry.price !== '' && entry.qty) ? (Number(entry.price) * Number(entry.qty)) : '',
-        employee: entry.employee,
-        action: entry.action,
-        movement: entry.movement,
-        lot: entry.lot,
-        notes: entry.notes
-      };
-    }
-
     async function flushQueue() {
-      if (!GOOGLE_SHEET_URL || !QUEUE.length || !navigator.onLine) return;
+      if (!GOOGLE_SHEET_URL || flushingQueue || !QUEUE.length || !navigator.onLine) return;
+      flushingQueue = true;
       const remaining = [];
-      for (const item of QUEUE) {
-        try {
-          await postPayload(item);
-        } catch (e) {
-          remaining.push(item);
+      try {
+        for (const item of [...QUEUE]) {
+          try {
+            await postPayload(item);
+          } catch (e) {
+            remaining.push(item);
+          }
         }
+        QUEUE = remaining;
+        saveStorage('lyne_queue_v1', QUEUE);
+        if (!QUEUE.length) {
+          setSyncStatus('Synchronisé avec Google Sheets ✓', 'sync-ok');
+        } else {
+          setSyncStatus(`Hors-ligne: ${QUEUE.length} en attente`, 'sync-err');
+        }
+      } finally {
+        flushingQueue = false;
       }
-      QUEUE = remaining;
-      localStorage.setItem('lyne_queue_v1', JSON.stringify(QUEUE));
-      if (!QUEUE.length) setSyncStatus('Synchronisé avec Google Sheets ✓', 'sync-ok');
     }
 
     async function syncToGoogleSheet(entry) {
       if (!GOOGLE_SHEET_URL) return;
       const payload = buildPayload(entry);
-      setSyncStatus(`Envoi... (${QUEUE.length ? QUEUE.length + ' en attente' : 'en cours'})`, 'sync-wait');
+      const pendingCount = QUEUE.length;
+      setSyncStatus(`Envoi... (${pendingCount ? pendingCount + ' en attente' : 'en cours'})`, 'sync-wait');
       try {
         await postPayload(payload);
         await flushQueue();
-        setSyncStatus('Synchronisé avec Google Sheets ✓', 'sync-ok');
+        if (!QUEUE.length) setSyncStatus('Synchronisé avec Google Sheets ✓', 'sync-ok');
       } catch (err) {
-        QUEUE.push(payload);
-        localStorage.setItem('lyne_queue_v1', JSON.stringify(QUEUE));
+        if (!QUEUE.some(x => x.requestId === payload.requestId)) {
+          QUEUE.push(payload);
+          saveStorage('lyne_queue_v1', QUEUE);
+        }
         setSyncStatus(`Hors-ligne: ${QUEUE.length} en attente`, 'sync-err');
       }
     }
@@ -600,7 +669,8 @@
 
       const info = lookupBarcode() || { name: 'Article non trouvé', price: '' };
       const expDate = document.getElementById('expDate').value;
-      const qty = Number(document.getElementById('qty').value || 1);
+      const rawQty = Number(document.getElementById('qty').value);
+      const qty = Number.isFinite(rawQty) && rawQty >= 0 ? rawQty : 1;
       const employee = document.getElementById('employee').value;
       const movement = document.getElementById('movement').value;
       const action = document.getElementById('action').value;
@@ -630,7 +700,7 @@
       beep();
 
       ENTRIES.unshift(entry);
-      localStorage.setItem('lyne_entries_v1', JSON.stringify(ENTRIES));
+      saveStorage('lyne_entries_v1', ENTRIES);
       renderAll();
       syncToGoogleSheet(entry);
 
@@ -645,7 +715,7 @@
 
     function deleteEntry(id) {
       ENTRIES = ENTRIES.filter(e => e.id !== id);
-      localStorage.setItem('lyne_entries_v1', JSON.stringify(ENTRIES));
+      saveStorage('lyne_entries_v1', ENTRIES);
       renderAll();
     }
 
@@ -653,7 +723,7 @@
       if (!ENTRIES.length) return;
       if (confirm('Vider toute la liste locale ?')) {
         ENTRIES = [];
-        localStorage.setItem('lyne_entries_v1', '[]');
+        saveStorage('lyne_entries_v1', []);
         renderAll();
       }
     }
@@ -691,7 +761,8 @@
       ];
       const rows = ENTRIES.map(e => {
         const st = computeStatus(e.expDate);
-        const totalVal = (e.price !== '' && e.qty) ? (Number(e.price) * Number(e.qty)) : '';
+        const hasPrice = e.price !== '' && e.price !== null && e.price !== undefined && !Number.isNaN(Number(e.price));
+        const totalVal = hasPrice ? (Number(e.price) * Number(e.qty)) : '';
         const expFr = e.expDate ? formatDateDDMMYYYY(e.expDate) : '';
         const invFr = formatDateDDMMYYYY(e.invDate || e.month);
         return [
@@ -724,13 +795,13 @@
             <div class="item-card">
               <div class="item-top">
                 <div>
-                  <div class="item-title">${e.name}</div>
-                  <div class="item-sub">${e.barcode} • Qté: <b>${e.qty}</b> • Exp: <b>${expFr}</b></div>
-                  <div class="item-sub">${e.employee} • ${e.movement} ${e.action ? '• ' + e.action : ''}</div>
+                  <div class="item-title">${escapeHtml(e.name)}</div>
+                  <div class="item-sub">${escapeHtml(e.barcode)} • Qté: <b>${escapeHtml(e.qty)}</b> • Exp: <b>${escapeHtml(expFr)}</b></div>
+                  <div class="item-sub">${escapeHtml(e.employee)} • ${escapeHtml(e.movement)} ${e.action ? '• ' + escapeHtml(e.action) : ''}</div>
                 </div>
                 <div style="text-align:right">
-                  <span class="badge ${st.cls}">${st.status}</span><br/>
-                  <button class="btn btn-danger btn-sm" style="margin-top:6px" onclick="deleteEntry(${e.id})">Suppr.</button>
+                  <span class="badge ${st.cls}">${escapeHtml(st.status)}</span><br/>
+                  <button class="btn btn-danger btn-sm" style="margin-top:6px" onclick="deleteEntry(${Number(e.id)})">Suppr.</button>
                 </div>
               </div>
             </div>
@@ -752,16 +823,18 @@
       document.getElementById('kExp').textContent = exp;
       document.getElementById('kSoon').textContent = soon;
 
-      const empHtml = Object.entries(byEmp).map(([k, v]) => `<div class="search-row"><span><b>${k}</b></span><span>${v} lots</span></div>`).join('');
+      const empHtml = Object.entries(byEmp)
+        .map(([k, v]) => `<div class="search-row"><span><b>${escapeHtml(k)}</b></span><span>${Number(v)} lots</span></div>`)
+        .join('');
       document.getElementById('empSummary').innerHTML = '<b>Par employé</b>' + (empHtml || '<div class="product-meta">Aucune donnée</div>');
     }
 
     function switchTab(name) {
-      ['scan','list','dash'].forEach(t => {
+      ['scan', 'list', 'dash'].forEach(t => {
         document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
       });
       document.querySelectorAll('.tab').forEach((el, i) => {
-        el.classList.toggle('active', ['scan','list','dash'][i] === name);
+        el.classList.toggle('active', ['scan', 'list', 'dash'][i] === name);
       });
     }
 
