@@ -75,6 +75,7 @@
       box-shadow: 0 1px 3px rgba(0,0,0,0.05);
     }
     .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+    .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
     label { display: block; font-size: 12px; font-weight: 600; color: var(--muted); margin-bottom: 4px; }
     input, select {
       width: 100%;
@@ -85,7 +86,26 @@
       background: #fff;
       color: var(--text);
     }
+    input:disabled {
+      background: #e2e8f0;
+      color: #64748b;
+    }
     input:focus, select:focus { outline: 2px solid var(--navy); border-color: var(--navy); }
+    .check-inline {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      margin-top: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--navy-dark);
+      cursor: pointer;
+    }
+    .check-inline input[type="checkbox"] {
+      width: auto;
+      margin: 0;
+      transform: scale(1.15);
+    }
     .btn {
       width: 100%;
       padding: 13px;
@@ -169,8 +189,8 @@
       pointer-events: none;
     }
     .toast.show { opacity: 1; }
-    .hidden { display: none; }
-    .search-results { max-height: 180px; overflow-y: auto; margin-top: 6px; }
+    .hidden { display: none !important; }
+    .search-results { max-height: 210px; overflow-y: auto; margin-top: 6px; }
     .search-row {
       padding: 8px;
       border-bottom: 1px solid #e2e8f0;
@@ -207,14 +227,15 @@
     <!-- TAB 1: SCAN -->
     <div id="tab-scan">
       <div class="card">
-        <div class="row-2" style="margin-bottom: 10px;">
-          <button class="btn btn-teal" id="btnCam" onclick="toggleCamera()">Caméra Scan</button>
-          <button class="btn btn-outline" onclick="openSearchBox()">Fin code-barres</button>
+        <div class="row-3" style="margin-bottom: 10px;">
+          <button class="btn btn-teal" id="btnCam" onclick="toggleCamera()">Caméra</button>
+          <button class="btn btn-outline" onclick="openSearchBox('tail')">Fin code</button>
+          <button class="btn btn-outline" onclick="openSearchBox('name')">Nom</button>
         </div>
         <div id="reader"></div>
 
         <div id="searchBox" class="hidden" style="margin-bottom: 10px;">
-          <label>Chercher par fin de code-barres (ex: 4512)</label>
+          <label id="searchLabel">Chercher par fin de code-barres (ex: 4512)</label>
           <input type="text" inputmode="numeric" id="tailInput" placeholder="Derniers 4-6 chiffres..." oninput="searchTail()" />
           <div class="search-results" id="tailResults"></div>
         </div>
@@ -231,6 +252,10 @@
           <div>
             <label>Date d'expiration</label>
             <input type="date" id="expDate" />
+            <label class="check-inline">
+              <input type="checkbox" id="noDateChk" onchange="toggleNoDate()" />
+              Sans date
+            </label>
           </div>
           <div>
             <label>Quantité</label>
@@ -337,6 +362,7 @@
     let scanner = null;
     let camRunning = false;
     let flushingQueue = false;
+    let searchMode = 'tail';
 
     function safeLoadJSON(key, fallback) {
       try {
@@ -360,6 +386,25 @@
         .replace(/>/g, '&gt;')
         .replace(/"/g, '&quot;')
         .replace(/'/g, '&#39;');
+    }
+
+    function normalizeText(str) {
+      return String(str || '')
+        .toLowerCase()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .trim();
+    }
+
+    function toggleNoDate() {
+      const chk = document.getElementById('noDateChk');
+      const expInput = document.getElementById('expDate');
+      if (chk.checked) {
+        expInput.value = '';
+        expInput.disabled = true;
+      } else {
+        expInput.disabled = false;
+      }
     }
 
     function beep() {
@@ -483,28 +528,78 @@
       return { name: 'Article non trouvé', price: '' };
     }
 
-    function openSearchBox() {
+    function openSearchBox(mode = 'tail') {
       const box = document.getElementById('searchBox');
-      box.classList.toggle('hidden');
-      if (!box.classList.contains('hidden')) document.getElementById('tailInput').focus();
+      const input = document.getElementById('tailInput');
+      const label = document.getElementById('searchLabel');
+
+      const sameModeOpen = !box.classList.contains('hidden') && searchMode === mode;
+      searchMode = mode;
+
+      if (sameModeOpen) {
+        box.classList.add('hidden');
+        return;
+      }
+
+      box.classList.remove('hidden');
+      input.value = '';
+      document.getElementById('tailResults').innerHTML = '';
+
+      if (mode === 'name') {
+        label.textContent = "Chercher par nom d'article (ex: mouchoirs, lait)";
+        input.inputMode = 'text';
+        input.placeholder = 'Tapez au moins 2 lettres...';
+      } else {
+        label.textContent = 'Chercher par fin de code-barres (ex: 4512)';
+        input.inputMode = 'numeric';
+        input.placeholder = 'Derniers 4-6 chiffres...';
+      }
+      input.focus();
+    }
+
+    function renderSearchMatches(resEl, matches) {
+      resEl.innerHTML = matches.length
+        ? matches.map(([bc, nm, pr]) => {
+            const priceNum = Number(pr);
+            const priceTxt = Number.isFinite(priceNum) ? ` • ${priceNum.toLocaleString('fr-FR')}` : '';
+            return `<div class="search-row" onclick="pickBarcode('${escapeHtml(bc)}')"><span><b>${escapeHtml(nm)}</b><br/><small style="color:var(--muted)">${escapeHtml(bc)}${escapeHtml(priceTxt)}</small></span></div>`;
+          }).join('')
+        : '<div class="search-row">Aucun résultat</div>';
     }
 
     function searchTail() {
-      const tail = document.getElementById('tailInput').value.trim();
+      const raw = document.getElementById('tailInput').value.trim();
       const resEl = document.getElementById('tailResults');
-      if (tail.length < 3) { resEl.innerHTML = ''; return; }
-      const matches = [];
-      for (const [bc, val] of Object.entries(CATALOG)) {
-        if (bc.endsWith(tail)) {
-          matches.push([bc, val[0]]);
-          if (matches.length >= 15) break;
+
+      clearTimeout(searchTail._t);
+      searchTail._t = setTimeout(() => {
+        if (searchMode === 'tail') {
+          if (raw.length < 3) { resEl.innerHTML = ''; return; }
+          const matches = [];
+          for (const [bc, val] of Object.entries(CATALOG)) {
+            if (bc.endsWith(raw)) {
+              matches.push([bc, val[0], val[1]]);
+              if (matches.length >= 20) break;
+            }
+          }
+          renderSearchMatches(resEl, matches);
+          return;
         }
-      }
-      resEl.innerHTML = matches.length
-        ? matches.map(([bc, nm]) =>
-            `<div class="search-row" onclick="pickBarcode('${escapeHtml(bc)}')"><span><b>${escapeHtml(nm)}</b></span><span>${escapeHtml(bc)}</span></div>`
-          ).join('')
-        : '<div class="search-row">Aucun résultat</div>';
+
+        const q = normalizeText(raw);
+        if (q.length < 2) { resEl.innerHTML = ''; return; }
+        const tokens = q.split(/\s+/).filter(Boolean);
+        const matches = [];
+
+        for (const [bc, val] of Object.entries(CATALOG)) {
+          const nameNorm = normalizeText(val[0]);
+          if (tokens.every(tok => nameNorm.includes(tok))) {
+            matches.push([bc, val[0], val[1]]);
+            if (matches.length >= 20) break;
+          }
+        }
+        renderSearchMatches(resEl, matches);
+      }, 120);
     }
 
     function pickBarcode(bc) {
@@ -541,11 +636,11 @@
             () => {}
           );
           camRunning = true;
-          btn.textContent = 'Stop Caméra';
+          btn.textContent = 'Stop';
         } catch (err) {
           camRunning = false;
           reader.style.display = 'none';
-          btn.textContent = 'Caméra Scan';
+          btn.textContent = 'Caméra';
           try { await scanner.clear(); } catch (e) {}
           scanner = null;
           showToast('Erreur caméra (autorisez l’accès)');
@@ -561,7 +656,7 @@
         scanner = null;
         camRunning = false;
         reader.style.display = 'none';
-        btn.textContent = 'Caméra Scan';
+        btn.textContent = 'Caméra';
         btn.disabled = false;
       }
     }
@@ -669,7 +764,8 @@
       lastScan = { code: barcode, time: nowTs };
 
       const info = lookupBarcode() || { name: 'Article non trouvé', price: '' };
-      const expDate = document.getElementById('expDate').value;
+      const noDate = document.getElementById('noDateChk').checked;
+      const expDate = noDate ? '' : document.getElementById('expDate').value;
       const rawQty = Number(document.getElementById('qty').value);
       const qty = Number.isFinite(rawQty) && rawQty >= 0 ? rawQty : 1;
       const employee = document.getElementById('employee').value;
@@ -706,6 +802,8 @@
       syncToGoogleSheet(entry);
 
       document.getElementById('barcode').value = '';
+      document.getElementById('noDateChk').checked = false;
+      document.getElementById('expDate').disabled = false;
       document.getElementById('expDate').value = '';
       document.getElementById('qty').value = '1';
       document.getElementById('lot').value = '';
@@ -832,11 +930,15 @@
 
     function switchTab(name) {
       ['scan', 'list', 'dash'].forEach(t => {
-        document.getElementById('tab-' + t).classList.toggle('hidden', t !== name);
+        const el = document.getElementById('tab-' + t);
+        if (el) el.classList.toggle('hidden', t !== name);
       });
       document.querySelectorAll('.tab').forEach((el, i) => {
         el.classList.toggle('active', ['scan', 'list', 'dash'][i] === name);
       });
+      if (name === 'dash') {
+        try { renderAll(); } catch (e) {}
+      }
     }
 
     window.addEventListener('online', flushQueue);
