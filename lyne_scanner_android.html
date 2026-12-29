@@ -221,9 +221,15 @@
   </style>
 </head>
 <body>
-  <header>
-    <h1>LYNE MARKET — Suivi Dates</h1>
-    <div class="sub" id="catalogStatus">Chargement du catalogue...</div>
+  <header style="display:flex; justify-content:space-between; align-items:center; gap:10px;">
+    <div>
+      <h1>LYNE MARKET — Suivi Dates</h1>
+      <div class="sub" id="catalogStatus">Chargement du catalogue...</div>
+    </div>
+    <div>
+      <button type="button" class="btn btn-outline btn-sm" style="background:#fff; color:var(--navy-dark); border:none; white-space:nowrap;" onclick="document.getElementById('catalogFileInput').click()">Importer JSON</button>
+      <input type="file" id="catalogFileInput" accept=".json,application/json" class="hidden" onchange="importCatalogFile(event)" />
+    </div>
   </header>
 
   <div class="tabs">
@@ -517,21 +523,43 @@
       return `${d}/${m}/${y}`;
     }
 
+    function applyCatalogData(data, labelPrefix = 'Catalogue prêt') {
+      if (!data || typeof data !== 'object') return false;
+      CATALOG = data;
+      saveStorage('lyne_catalog_cache', CATALOG);
+      const count = Object.keys(CATALOG).length;
+      document.getElementById('catalogStatus').textContent = `${labelPrefix} (${count} codes-barres)`;
+      lookupBarcode();
+      return true;
+    }
+
+    function importCatalogFile(event) {
+      const file = event && event.target && event.target.files && event.target.files[0];
+      if (!file) return;
+      const reader = new FileReader();
+      reader.onload = () => {
+        try {
+          const parsed = JSON.parse(String(reader.result || '{}'));
+          if (applyCatalogData(parsed, 'Catalogue importé')) {
+            showToast('Catalogue chargé (' + Object.keys(CATALOG).length + ')');
+          } else {
+            showToast('Format JSON invalide');
+          }
+        } catch (err) {
+          showToast('Erreur lecture JSON');
+        }
+        event.target.value = '';
+      };
+      reader.readAsText(file, 'utf-8');
+    }
+
     async function loadCatalog() {
       const statusEl = document.getElementById('catalogStatus');
       const cached = safeLoadJSON('lyne_catalog_cache', null);
       if (cached && typeof cached === 'object' && Object.keys(cached).length) {
-        CATALOG = cached;
-        statusEl.textContent = `Catalogue prêt (${Object.keys(CATALOG).length} codes-barres)`;
+        applyCatalogData(cached, 'Catalogue prêt');
       } else {
-        statusEl.textContent = 'Prêt (catalogue local ou en attente)';
-      }
-
-      if (location.protocol === 'file:') {
-        if (!Object.keys(CATALOG).length) {
-          statusEl.textContent = 'Fichier local (ouvrez via HTTP/GitHub pour sync catalogue)';
-        }
-        return;
+        statusEl.textContent = 'Chargement du catalogue...';
       }
 
       const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
@@ -539,23 +567,19 @@
 
       try {
         const res = await fetch('lyne_catalog.json', {
-          cache: 'default',
+          cache: 'no-cache',
           signal: controller ? controller.signal : undefined
         });
         if (timer) clearTimeout(timer);
         if (!res.ok) throw new Error('HTTP ' + res.status);
         const data = await res.json();
-        if (data && typeof data === 'object') {
-          CATALOG = data;
-          saveStorage('lyne_catalog_cache', CATALOG);
-          statusEl.textContent = `Catalogue prêt (${Object.keys(CATALOG).length} codes-barres)`;
-        }
+        applyCatalogData(data, 'Catalogue prêt');
       } catch (e) {
         if (timer) clearTimeout(timer);
         if (Object.keys(CATALOG).length) {
           statusEl.textContent = `Mode hors-ligne (${Object.keys(CATALOG).length} codes-barres)`;
         } else {
-          statusEl.textContent = 'Placez lyne_catalog.json dans le même dossier';
+          statusEl.textContent = 'Catalogue introuvable — cliquez Importer JSON';
         }
       }
     }
