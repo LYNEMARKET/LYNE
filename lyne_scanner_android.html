@@ -409,7 +409,7 @@
       return String(str || '')
         .toLowerCase()
         .normalize('NFD')
-        .replace(/[̀-ͯ]/g, '')
+        .replace(/[\u0300-\u036f]/g, '')
         .trim();
     }
 
@@ -518,22 +518,44 @@
     }
 
     async function loadCatalog() {
+      const statusEl = document.getElementById('catalogStatus');
+      const cached = safeLoadJSON('lyne_catalog_cache', null);
+      if (cached && typeof cached === 'object' && Object.keys(cached).length) {
+        CATALOG = cached;
+        statusEl.textContent = `Catalogue prêt (${Object.keys(CATALOG).length} codes-barres)`;
+      } else {
+        statusEl.textContent = 'Prêt (catalogue local ou en attente)';
+      }
+
+      if (location.protocol === 'file:') {
+        if (!Object.keys(CATALOG).length) {
+          statusEl.textContent = 'Fichier local (ouvrez via HTTP/GitHub pour sync catalogue)';
+        }
+        return;
+      }
+
+      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+      const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
+
       try {
-        const res = await fetch('lyne_catalog.json', { cache: 'no-store' });
+        const res = await fetch('lyne_catalog.json', {
+          cache: 'default',
+          signal: controller ? controller.signal : undefined
+        });
+        if (timer) clearTimeout(timer);
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        CATALOG = await res.json();
-        saveStorage('lyne_catalog_cache', CATALOG);
-        document.getElementById('catalogStatus').textContent =
-          `Catalogue prêt (${Object.keys(CATALOG).length} codes-barres)`;
+        const data = await res.json();
+        if (data && typeof data === 'object') {
+          CATALOG = data;
+          saveStorage('lyne_catalog_cache', CATALOG);
+          statusEl.textContent = `Catalogue prêt (${Object.keys(CATALOG).length} codes-barres)`;
+        }
       } catch (e) {
-        const cached = safeLoadJSON('lyne_catalog_cache', null);
-        if (cached && typeof cached === 'object') {
-          CATALOG = cached;
-          document.getElementById('catalogStatus').textContent =
-            `Mode hors-ligne (${Object.keys(CATALOG).length} codes-barres)`;
+        if (timer) clearTimeout(timer);
+        if (Object.keys(CATALOG).length) {
+          statusEl.textContent = `Mode hors-ligne (${Object.keys(CATALOG).length} codes-barres)`;
         } else {
-          document.getElementById('catalogStatus').textContent =
-            'Placez lyne_catalog.json dans le même dossier';
+          statusEl.textContent = 'Placez lyne_catalog.json dans le même dossier';
         }
       }
     }
