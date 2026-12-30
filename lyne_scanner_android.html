@@ -523,16 +523,6 @@
       return `${d}/${m}/${y}`;
     }
 
-    function applyCatalogData(data, labelPrefix = 'Catalogue prêt') {
-      if (!data || typeof data !== 'object') return false;
-      CATALOG = data;
-      saveStorage('lyne_catalog_cache', CATALOG);
-      const count = Object.keys(CATALOG).length;
-      document.getElementById('catalogStatus').textContent = `${labelPrefix} (${count} codes-barres)`;
-      lookupBarcode();
-      return true;
-    }
-
     function importCatalogFile(event) {
       const file = event && event.target && event.target.files && event.target.files[0];
       if (!file) return;
@@ -540,7 +530,12 @@
       reader.onload = () => {
         try {
           const parsed = JSON.parse(String(reader.result || '{}'));
-          if (applyCatalogData(parsed, 'Catalogue importé')) {
+          if (parsed && typeof parsed === 'object') {
+            CATALOG = parsed;
+            saveStorage('lyne_catalog_cache', CATALOG);
+            document.getElementById('catalogStatus').textContent =
+              `Catalogue importé (${Object.keys(CATALOG).length} codes-barres)`;
+            lookupBarcode();
             showToast('Catalogue chargé (' + Object.keys(CATALOG).length + ')');
           } else {
             showToast('Format JSON invalide');
@@ -554,32 +549,24 @@
     }
 
     async function loadCatalog() {
-      const statusEl = document.getElementById('catalogStatus');
-      const cached = safeLoadJSON('lyne_catalog_cache', null);
-      if (cached && typeof cached === 'object' && Object.keys(cached).length) {
-        applyCatalogData(cached, 'Catalogue prêt');
-      } else {
-        statusEl.textContent = 'Chargement du catalogue...';
-      }
-
-      const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
-      const timer = controller ? setTimeout(() => controller.abort(), 4000) : null;
-
       try {
-        const res = await fetch('lyne_catalog.json', {
-          cache: 'no-cache',
-          signal: controller ? controller.signal : undefined
-        });
-        if (timer) clearTimeout(timer);
+        const res = await fetch('lyne_catalog.json', { cache: 'no-store' });
         if (!res.ok) throw new Error('HTTP ' + res.status);
-        const data = await res.json();
-        applyCatalogData(data, 'Catalogue prêt');
+        CATALOG = await res.json();
+        saveStorage('lyne_catalog_cache', CATALOG);
+        document.getElementById('catalogStatus').textContent =
+          `Catalogue prêt (${Object.keys(CATALOG).length} codes-barres)`;
+        lookupBarcode();
       } catch (e) {
-        if (timer) clearTimeout(timer);
-        if (Object.keys(CATALOG).length) {
-          statusEl.textContent = `Mode hors-ligne (${Object.keys(CATALOG).length} codes-barres)`;
+        const cached = safeLoadJSON('lyne_catalog_cache', null);
+        if (cached && typeof cached === 'object') {
+          CATALOG = cached;
+          document.getElementById('catalogStatus').textContent =
+            `Mode hors-ligne (${Object.keys(CATALOG).length} codes-barres)`;
+          lookupBarcode();
         } else {
-          statusEl.textContent = 'Catalogue introuvable — cliquez Importer JSON';
+          document.getElementById('catalogStatus').textContent =
+            'Placez lyne_catalog.json dans le même dossier';
         }
       }
     }
@@ -761,8 +748,8 @@
       const hasPrice = entry.price !== '' && entry.price !== null && entry.price !== undefined && !Number.isNaN(Number(entry.price));
       const qtyNum = Number(entry.qty);
       const totalValue = (hasPrice && Number.isFinite(qtyNum)) ? (Number(entry.price) * qtyNum) : '';
-      const unitLabel = entry.unit === 'kg' ? 'kg' : 'pcs';
 
+      const unitLabel = entry.unit === 'kg' ? 'kg' : 'pcs';
       return {
         requestId: entry.requestId,
         barcode: entry.barcode,
@@ -994,19 +981,13 @@
       const st = computeStatus(e.expDate);
       const expFr = e.expDate ? formatDateDDMMYYYY(e.expDate) : 'Sans date';
       const invFr = formatDateDDMMYYYY(e.invDate || e.month);
-      let msg = `*LYNE MARKET — Article (${invFr})*
-
-`;
-      msg += `*${e.name}*
-`;
-      msg += `Code: ${e.barcode} | Qté: ${formatQtyUnit(e.qty, e.unit)}
-`;
+      let msg = `*LYNE MARKET — Article (${invFr})*\n\n`;
+      msg += `*${e.name}*\n`;
+      msg += `Code: ${e.barcode} | Qté: ${formatQtyUnit(e.qty, e.unit)}\n`;
       msg += `Exp: ${expFr} (${st.status}) | Emp: ${e.employee}`;
       if (e.action) msg += ` | Action: ${e.action}`;
-      if (e.lot) msg += `
-Lot: ${e.lot}`;
-      if (e.notes) msg += `
-Note: ${e.notes}`;
+      if (e.lot) msg += `\nLot: ${e.lot}`;
+      if (e.notes) msg += `\nNote: ${e.notes}`;
       const encoded = encodeURIComponent(msg.trim());
       const url = WHATSAPP_PHONE
         ? `https://wa.me/${WHATSAPP_PHONE}?text=${encoded}`
@@ -1017,26 +998,18 @@ Note: ${e.notes}`;
     function sendWhatsApp() {
       if (!ENTRIES.length) { showToast('Liste vide'); return; }
       const dateStr = formatDateDDMMYYYY(new Date());
-      let msg = `*LYNE MARKET — Suivi Dates (${dateStr})*
-`;
-      msg += `Total: ${ENTRIES.length} lots
-
-`;
+      let msg = `*LYNE MARKET — Suivi Dates (${dateStr})*\n`;
+      msg += `Total: ${ENTRIES.length} lots\n\n`;
       ENTRIES.forEach((e, idx) => {
         const st = computeStatus(e.expDate);
         const expFr = e.expDate ? formatDateDDMMYYYY(e.expDate) : 'Sans date';
         const invFr = formatDateDDMMYYYY(e.invDate || e.month);
-        msg += `${idx + 1}. *${e.name}*
-`;
-        msg += `   Code: ${e.barcode} | Qté: ${formatQtyUnit(e.qty, e.unit)}
-`;
+        msg += `${idx + 1}. *${e.name}*\n`;
+        msg += `   Code: ${e.barcode} | Qté: ${formatQtyUnit(e.qty, e.unit)}\n`;
         msg += `   Exp: ${expFr} (${st.status}) | Inv: ${invFr} | Emp: ${e.employee}`;
         if (e.action) msg += ` | Action: ${e.action}`;
-        if (e.notes) msg += `
-   Note: ${e.notes}`;
-        msg += `
-
-`;
+        if (e.notes) msg += `\n   Note: ${e.notes}`;
+        msg += `\n\n`;
       });
       const encoded = encodeURIComponent(msg.trim());
       const url = WHATSAPP_PHONE
@@ -1049,7 +1022,7 @@ Note: ${e.notes}`;
       if (!ENTRIES.length) { showToast('Liste vide'); return; }
       const sep = ',';
       const headers = [
-        'Code-barres','Nom article','Date expiration','Quantite','Unite','Mois inventaire',
+        'Code-barres','Nom article','Date expiration','Quantite','Mois inventaire',
         'Jours restants','Statut','Prix vente','Valeur totale','Employe',
         'Action prise','Type mouvement','Lot / Arrivage','Remarques'
       ];
@@ -1059,15 +1032,13 @@ Note: ${e.notes}`;
         const totalVal = hasPrice ? (Number(e.price) * Number(e.qty)) : '';
         const expFr = e.expDate ? formatDateDDMMYYYY(e.expDate) : '';
         const invFr = formatDateDDMMYYYY(e.invDate || e.month);
-        const unitLabel = e.unit === 'kg' ? 'kg' : 'pcs';
         return [
-          e.barcode, e.name, expFr, e.qty, unitLabel, invFr,
+          e.barcode, e.name, expFr, e.qty, invFr,
           st.days, st.status, e.price, totalVal, e.employee,
           e.action, e.movement, e.lot, e.notes
         ].map(v => `"${String(v ?? '').replace(/"/g, '""')}"`).join(sep);
       });
-      const csv = '﻿' + [headers.join(sep), ...rows].join('
-');
+      const csv = '\ufeff' + [headers.join(sep), ...rows].join('\n');
       const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
       const url = URL.createObjectURL(blob);
       const a = document.createElement('a');
@@ -1087,13 +1058,12 @@ Note: ${e.notes}`;
         cont.innerHTML = ENTRIES.map(e => {
           const st = computeStatus(e.expDate);
           const expFr = e.expDate ? formatDateDDMMYYYY(e.expDate) : 'Sans date';
-          const qtyTxt = formatQtyUnit(e.qty, e.unit);
           return `
             <div class="item-card">
               <div class="item-top">
                 <div>
                   <div class="item-title">${escapeHtml(e.name)}</div>
-                  <div class="item-sub">${escapeHtml(e.barcode)} • Qté: <b>${escapeHtml(qtyTxt)}</b> • Exp: <b>${escapeHtml(expFr)}</b></div>
+                  <div class="item-sub">${escapeHtml(e.barcode)} • Qté: <b>${escapeHtml(formatQtyUnit(e.qty, e.unit))}</b> • Exp: <b>${escapeHtml(expFr)}</b></div>
                   <div class="item-sub">${escapeHtml(e.employee)} • ${escapeHtml(e.movement)} ${e.action ? '• ' + escapeHtml(e.action) : ''}</div>
                 </div>
                 <div style="text-align:right">
