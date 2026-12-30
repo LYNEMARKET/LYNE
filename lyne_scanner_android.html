@@ -7,29 +7,35 @@
   <script src="https://unpkg.com/html5-qrcode@2.3.8/html5-qrcode.min.js"></script>
   <style>
     :root {
-      --navy: #1e3a5f;
-      --navy-dark: #0f243d;
-      --teal: #0f766e;
-      --wa: #16a34a;
-      --bg: #f1f5f9;
-      --card: #ffffff;
-      --text: #0f172a;
-      --muted: #64748b;
-      --border: #cbd5e1;
+      --navy: #4f5d3b;
+      --navy-dark: #333e26;
+      --teal: #6f7f53;
+      --wa: #2f7d4a;
+      --bg: #f4efe6;
+      --card: #fffdf9;
+      --text: #27241d;
+      --muted: #6f6758;
+      --border: #d8ccb8;
       --red-bg: #fee2e2;
       --red-tx: #991b1b;
       --orange-bg: #ffedd5;
       --orange-tx: #9a3412;
       --blue-bg: #dbeafe;
       --blue-tx: #1e40af;
-      --green-bg: #dcfce7;
-      --green-tx: #166534;
+      --green-bg: #e3ecd6;
+      --green-tx: #2f4b26;
     }
     * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
     body {
       margin: 0;
       font-family: system-ui, -apple-system, Segoe UI, Roboto, Arial, sans-serif;
-      background: var(--bg);
+      background-color: var(--bg);
+      background-image:
+        radial-gradient(circle at 12% 10%, rgba(111, 127, 83, 0.14), transparent 42%),
+        radial-gradient(circle at 88% 85%, rgba(196, 178, 146, 0.25), transparent 45%),
+        radial-gradient(rgba(79, 93, 59, 0.08) 1px, transparent 1px);
+      background-size: 100% 100%, 100% 100%, 22px 22px;
+      background-attachment: fixed;
       color: var(--text);
       padding-bottom: 90px;
     }
@@ -46,7 +52,7 @@
     header .sub { font-size: 12px; opacity: 0.85; margin-top: 2px; }
     .tabs {
       display: flex;
-      background: #fff;
+      background: #fffdf9;
       border-bottom: 1px solid var(--border);
       position: sticky;
       top: 62px;
@@ -67,12 +73,12 @@
     .tab.active { color: var(--navy); border-bottom-color: var(--navy); }
     .container { padding: 12px; max-width: 680px; margin: 0 auto; }
     .card {
-      background: var(--card);
+      background: rgba(255, 253, 249, 0.94);
       border: 1px solid var(--border);
-      border-radius: 12px;
+      border-radius: 14px;
       padding: 14px;
       margin-bottom: 12px;
-      box-shadow: 0 1px 3px rgba(0,0,0,0.05);
+      box-shadow: 0 4px 14px rgba(51, 62, 38, 0.06);
     }
     .row-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
     .row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
@@ -84,7 +90,7 @@
       font-size: 15px;
       border: 1px solid var(--border);
       border-radius: 9px;
-      background: #fff;
+      background: #fffdf9;
       color: var(--text);
     }
     input:disabled {
@@ -119,7 +125,7 @@
     .btn-primary { background: var(--navy); color: #fff; }
     .btn-teal { background: var(--teal); color: #fff; }
     .btn-wa { background: var(--wa); color: #fff; }
-    .btn-outline { background: #fff; color: var(--navy); border: 1.5px solid var(--navy); }
+    .btn-outline { background: #fffdf9; color: var(--navy); border: 1.5px solid var(--navy); }
     .btn-danger { background: #fee2e2; color: #991b1b; }
     .btn-edit { background: #e0f2fe; color: #0369a1; }
     .btn-sm { padding: 7px 10px; font-size: 12px; width: auto; border-radius: 8px; }
@@ -131,7 +137,7 @@
       margin-top: 8px;
     }
     .product-box {
-      background: #f8fafc;
+      background: #f7f3eb;
       border: 1px dashed #94a3b8;
       border-radius: 10px;
       padding: 10px 12px;
@@ -151,7 +157,7 @@
     }
     .kpi-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 8px; }
     .kpi {
-      background: #f8fafc;
+      background: #f7f3eb;
       border: 1px solid var(--border);
       border-radius: 10px;
       padding: 10px;
@@ -176,7 +182,7 @@
       border-radius: 10px;
       padding: 10px 12px;
       margin-bottom: 8px;
-      background: #fff;
+      background: #fffdf9;
     }
     .item-top { display: flex; justify-content: space-between; align-items: flex-start; gap: 8px; }
     .item-title { font-weight: 700; font-size: 14px; }
@@ -241,7 +247,7 @@
       padding: 7px 11px;
       border-radius: 999px;
       border: 1px solid var(--border);
-      background: #fff;
+      background: #fffdf9;
       color: var(--text);
       font-size: 12px;
       font-weight: 700;
@@ -276,7 +282,7 @@
       gap: 10px;
       margin-bottom: 10px;
       padding: 8px 10px;
-      background: #f8fafc;
+      background: #f7f3eb;
       border: 1px solid var(--border);
       border-radius: 9px;
       font-size: 12px;
@@ -439,7 +445,7 @@
           </div>
         </div>
 
-        <div class="row-2 audit-hide" style="margin-bottom: 12px;">
+        <div class="row-2" style="margin-bottom: 12px;">
           <div>
             <label>Action prise</label>
             <select id="action">
@@ -452,7 +458,7 @@
               <option value="À vérifier">À vérifier</option>
             </select>
           </div>
-          <div>
+          <div class="audit-hide">
             <label>Lot / Arrivage</label>
             <input type="text" id="lot" placeholder="Ex: BL-104" />
           </div>
