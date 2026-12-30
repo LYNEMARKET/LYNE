@@ -766,7 +766,10 @@
         action: entry.action,
         movement: entry.movement,
         lot: entry.lot,
-        notes: entry.notes
+        notes: entry.notes,
+        isEdit: Boolean(entry.isEdit),
+        editedAt: entry.editedAt || '',
+        editRemark: entry.editRemark || ''
       };
     }
 
@@ -904,6 +907,9 @@
       if (editingId !== null) {
         const idx = ENTRIES.findIndex(item => item.id === editingId);
         if (idx !== -1) {
+          const nowEdit = new Date();
+          const editedAt = `${formatDateDDMMYYYY(nowEdit)} à ${nowEdit.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+          const editRemark = `Modifié par ${employee} le ${editedAt}`;
           ENTRIES[idx] = {
             ...ENTRIES[idx],
             barcode,
@@ -916,7 +922,10 @@
             movement,
             action,
             lot,
-            notes
+            notes,
+            isEdit: true,
+            editedAt,
+            editRemark
           };
           savePrefs();
           beep();
