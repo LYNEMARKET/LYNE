@@ -218,6 +218,129 @@
     .sync-ok { color: var(--green-tx); }
     .sync-err { color: var(--red-tx); }
     .sync-wait { color: var(--orange-tx); }
+
+    .alert-banner {
+      display: none;
+      padding: 10px 12px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 700;
+      margin-bottom: 10px;
+      border: 1px solid transparent;
+    }
+    .alert-banner.show { display: block; }
+    .alert-banner.exp { background: var(--red-bg); color: var(--red-tx); border-color: #fca5a5; }
+    .alert-banner.soon { background: var(--orange-bg); color: var(--orange-tx); border-color: #fdba74; }
+    .filter-bar {
+      display: flex;
+      gap: 6px;
+      flex-wrap: wrap;
+      margin-bottom: 10px;
+    }
+    .chip {
+      padding: 7px 11px;
+      border-radius: 999px;
+      border: 1px solid var(--border);
+      background: #fff;
+      color: var(--text);
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .chip.active {
+      background: var(--navy);
+      color: #fff;
+      border-color: var(--navy);
+    }
+    .chip.chip-exp.active { background: #991b1b; border-color: #991b1b; }
+    .chip.chip-soon.active { background: #c2410c; border-color: #c2410c; }
+    .queue-bar {
+      display: none;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      background: #fef3c7;
+      color: #92400e;
+      border: 1px solid #fcd34d;
+      padding: 8px 12px;
+      font-size: 12px;
+      font-weight: 700;
+    }
+    .queue-bar.show { display: flex; }
+    .audit-hide { transition: opacity 0.15s; }
+    body.audit-mode .audit-hide { display: none !important; }
+    .mode-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      margin-bottom: 10px;
+      padding: 8px 10px;
+      background: #f8fafc;
+      border: 1px solid var(--border);
+      border-radius: 9px;
+      font-size: 12px;
+      font-weight: 700;
+      color: var(--navy-dark);
+    }
+    .mode-row label {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      margin: 0;
+      font-size: 12px;
+      color: var(--navy-dark);
+      cursor: pointer;
+    }
+    .mode-row input[type="checkbox"] {
+      width: auto;
+      margin: 0;
+      transform: scale(1.1);
+    }
+    .undo-bar {
+      position: fixed;
+      bottom: 62px;
+      left: 50%;
+      transform: translateX(-50%);
+      background: #1e293b;
+      color: #fff;
+      padding: 10px 14px;
+      border-radius: 10px;
+      font-size: 13px;
+      font-weight: 600;
+      display: none;
+      align-items: center;
+      gap: 12px;
+      z-index: 105;
+      box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+    }
+    .undo-bar.show { display: flex; }
+    .undo-btn {
+      background: #38bdf8;
+      color: #0f172a;
+      border: none;
+      border-radius: 6px;
+      padding: 5px 10px;
+      font-size: 12px;
+      font-weight: 800;
+      cursor: pointer;
+    }
+    .cat-meta {
+      font-size: 11px;
+      opacity: 0.85;
+      margin-top: 2px;
+    }
+    .item-remark {
+      font-size: 11px;
+      color: #0369a1;
+      background: #f0f9ff;
+      border-radius: 6px;
+      padding: 4px 7px;
+      margin-top: 5px;
+      font-weight: 600;
+    }
+    .btn-wa-mgr { background: #15803d; color: #fff; }
+
   </style>
 </head>
 <body>
@@ -225,6 +348,7 @@
     <div>
       <h1>LYNE MARKET — Suivi Dates</h1>
       <div class="sub" id="catalogStatus">Chargement du catalogue...</div>
+      <div class="cat-meta" id="catalogDateMeta"></div>
     </div>
     <div>
       <button type="button" class="btn btn-outline btn-sm" style="background:#fff; color:var(--navy-dark); border:none; white-space:nowrap;" onclick="document.getElementById('catalogFileInput').click()">Importer JSON</button>
@@ -232,6 +356,10 @@
     </div>
   </header>
 
+  <div class="queue-bar" id="queueBar">
+    <span id="queueBarText">0 élément(s) en attente de sync</span>
+    <button type="button" class="btn btn-primary btn-sm" onclick="flushQueue(true)">Sync maintenant</button>
+  </div>
   <div class="tabs">
     <button class="tab active" onclick="switchTab('scan')">Scanner</button>
     <button class="tab" onclick="switchTab('list')">Liste (<span id="countBadge">0</span>)</button>
@@ -242,6 +370,10 @@
     <!-- TAB 1: SCAN -->
     <div id="tab-scan">
       <div class="card">
+        <div class="mode-row">
+          <label><input type="checkbox" id="auditModeChk" onchange="toggleAuditMode()" /> Mode audit rapide</label>
+          <label><input type="checkbox" id="autoFocusChk" onchange="savePrefs()" checked /> Auto-date après scan</label>
+        </div>
         <div class="row-3" style="margin-bottom: 10px;">
           <button class="btn btn-teal" id="btnCam" onclick="toggleCamera()">Caméra</button>
           <button class="btn btn-outline" onclick="openSearchBox('tail')">Fin code</button>
@@ -262,11 +394,12 @@
           <div class="product-name" id="prodName">—</div>
           <div class="product-meta" id="prodMeta">Prix: —</div>
         </div>
+        <div class="alert-banner" id="expAlertBanner"></div>
 
         <div class="row-2" style="margin-bottom: 10px;">
           <div>
             <label>Date d'expiration</label>
-            <input type="date" id="expDate" />
+            <input type="date" id="expDate" onchange="checkExpAlert()" oninput="checkExpAlert()" />
             <label class="check-inline">
               <input type="checkbox" id="noDateChk" onchange="toggleNoDate()" />
               Sans date
@@ -296,7 +429,7 @@
               <option value="Aboulaye">Aboulaye</option>
             </select>
           </div>
-          <div>
+          <div class="audit-hide">
             <label>Type mouvement</label>
             <select id="movement" onchange="savePrefs()">
               <option value="Inventaire">Inventaire</option>
@@ -306,7 +439,7 @@
           </div>
         </div>
 
-        <div class="row-2" style="margin-bottom: 12px;">
+        <div class="row-2 audit-hide" style="margin-bottom: 12px;">
           <div>
             <label>Action prise</label>
             <select id="action">
@@ -344,14 +477,32 @@
     <!-- TAB 2: LIST -->
     <div id="tab-list" class="hidden">
       <div class="card">
-        <div style="margin-bottom: 10px;">
-          <button class="btn btn-wa" onclick="sendWhatsApp()">Envoyer par WhatsApp</button>
+        <div class="row-2" style="margin-bottom: 10px;">
+          <button class="btn btn-wa" onclick="sendWhatsApp()">WhatsApp (Détail)</button>
+          <button class="btn btn-wa-mgr" onclick="sendWhatsAppSummary()">Résumé Directeur</button>
         </div>
         <div class="row-2" style="margin-bottom: 10px;">
           <button class="btn btn-teal" onclick="exportCSV()">Export CSV (Excel)</button>
           <button class="btn btn-danger" onclick="clearAll()">Vider la liste</button>
         </div>
         <div class="product-meta">CSV séparé par virgules (,) en UTF-8 BOM. Si Excel affiche tout en une colonne : Données → Convertir.</div>
+      </div>
+      <div class="card" style="padding:10px 12px;">
+        <div class="filter-bar">
+          <button type="button" class="chip active" id="f-all" onclick="setFilter('all')">Tous</button>
+          <button type="button" class="chip chip-exp" id="f-exp" onclick="setFilter('Expiré')">Expiré</button>
+          <button type="button" class="chip chip-soon" id="f-soon" onclick="setFilter('Bientôt expiré')">0–30j</button>
+          <button type="button" class="chip" id="f-nodate" onclick="setFilter('Sans date')">Sans date</button>
+        </div>
+        <select id="empFilter" onchange="renderAll()" style="padding:8px 10px; font-size:13px;">
+          <option value="">Tous les employés</option>
+          <option value="MoE">Moe</option>
+          <option value="Daouda">Daouda</option>
+          <option value="Didier">Didier</option>
+          <option value="Boubacar">Boubacar</option>
+          <option value="Soule">Soule</option>
+          <option value="Aboulaye">Aboulaye</option>
+        </select>
       </div>
       <div id="entriesContainer"></div>
     </div>
@@ -370,6 +521,10 @@
     </div>
   </div>
 
+  <div class="undo-bar" id="undoBar">
+    <span>Article supprimé</span>
+    <button type="button" class="undo-btn" onclick="undoDelete()">Annuler</button>
+  </div>
   <div class="toast" id="toast"></div>
 
   <script>
@@ -386,6 +541,9 @@
     let camRunning = false;
     let flushingQueue = false;
     let searchMode = 'tail';
+    let activeFilter = 'all';
+    let lastDeleted = null;
+    let undoTimer = null;
 
     function safeLoadJSON(key, fallback) {
       try {
@@ -465,10 +623,77 @@
       } catch (e) {}
     }
 
+    function beepAlert() {
+      try {
+        if (navigator.vibrate) navigator.vibrate([120, 60, 120]);
+        audioCtx = audioCtx || new (window.AudioContext || window.webkitAudioContext)();
+        const osc = audioCtx.createOscillator();
+        const gain = audioCtx.createGain();
+        osc.type = 'sawtooth';
+        osc.frequency.value = 320;
+        gain.gain.value = 0.09;
+        osc.connect(gain);
+        gain.connect(audioCtx.destination);
+        osc.start();
+        osc.stop(audioCtx.currentTime + 0.25);
+      } catch (e) {}
+    }
+
+    function toggleAuditMode() {
+      const on = document.getElementById('auditModeChk').checked;
+      document.body.classList.toggle('audit-mode', on);
+      savePrefs();
+    }
+
+    function checkExpAlert() {
+      const banner = document.getElementById('expAlertBanner');
+      const noDate = document.getElementById('noDateChk').checked;
+      const expStr = noDate ? '' : document.getElementById('expDate').value;
+      if (!expStr) {
+        banner.className = 'alert-banner';
+        banner.textContent = '';
+        return;
+      }
+      const st = computeStatus(expStr);
+      if (st.status === 'Expiré') {
+        banner.className = 'alert-banner show exp';
+        banner.textContent = `⚠ ATTENTION : Produit EXPIRÉ (${Math.abs(st.days)} j) — à retirer du rayon !`;
+        beepAlert();
+      } else if (typeof st.days === 'number' && st.days <= 7) {
+        banner.className = 'alert-banner show soon';
+        banner.textContent = `⚠ URGENT : Expire dans ${st.days} jour(s) — vérifier mise en promo / retrait.`;
+        beepAlert();
+      } else {
+        banner.className = 'alert-banner';
+        banner.textContent = '';
+      }
+    }
+
+    function updateQueueBar() {
+      const bar = document.getElementById('queueBar');
+      const txt = document.getElementById('queueBarText');
+      if (!bar || !txt) return;
+      if (QUEUE.length > 0) {
+        bar.classList.add('show');
+        txt.textContent = `${QUEUE.length} élément(s) en attente de synchronisation`;
+      } else {
+        bar.classList.remove('show');
+      }
+    }
+
+    function updateCatalogDateMeta() {
+      const el = document.getElementById('catalogDateMeta');
+      if (!el) return;
+      const ts = localStorage.getItem('lyne_catalog_updated_at');
+      el.textContent = ts ? `Mis à jour: ${ts}` : '';
+    }
+
     function savePrefs() {
       saveStorage('lyne_prefs_v1', {
         employee: document.getElementById('employee').value,
-        movement: document.getElementById('movement').value
+        movement: document.getElementById('movement').value,
+        auditMode: document.getElementById('auditModeChk') ? document.getElementById('auditModeChk').checked : false,
+        autoFocus: document.getElementById('autoFocusChk') ? document.getElementById('autoFocusChk').checked : true
       });
     }
 
@@ -476,6 +701,13 @@
       const p = safeLoadJSON('lyne_prefs_v1', {});
       if (p.employee) document.getElementById('employee').value = p.employee;
       if (p.movement) document.getElementById('movement').value = p.movement;
+      if (p.auditMode && document.getElementById('auditModeChk')) {
+        document.getElementById('auditModeChk').checked = true;
+        document.body.classList.add('audit-mode');
+      }
+      if (typeof p.autoFocus === 'boolean' && document.getElementById('autoFocusChk')) {
+        document.getElementById('autoFocusChk').checked = p.autoFocus;
+      }
     }
 
     function setQuickNote(txt) {
@@ -533,6 +765,8 @@
           if (parsed && typeof parsed === 'object') {
             CATALOG = parsed;
             saveStorage('lyne_catalog_cache', CATALOG);
+            localStorage.setItem('lyne_catalog_updated_at', formatDateDDMMYYYY(new Date()));
+            updateCatalogDateMeta();
             document.getElementById('catalogStatus').textContent =
               `Catalogue importé (${Object.keys(CATALOG).length} codes-barres)`;
             lookupBarcode();
@@ -554,6 +788,8 @@
         if (!res.ok) throw new Error('HTTP ' + res.status);
         CATALOG = await res.json();
         saveStorage('lyne_catalog_cache', CATALOG);
+        localStorage.setItem('lyne_catalog_updated_at', formatDateDDMMYYYY(new Date()));
+        updateCatalogDateMeta();
         document.getElementById('catalogStatus').textContent =
           `Catalogue prêt (${Object.keys(CATALOG).length} codes-barres)`;
         lookupBarcode();
@@ -701,6 +937,9 @@
               lookupBarcode();
               beep();
               showToast('Scanné: ' + clean);
+              if (document.getElementById('autoFocusChk') && document.getElementById('autoFocusChk').checked && !document.getElementById('noDateChk').checked) {
+                setTimeout(() => { try { document.getElementById('expDate').focus(); } catch (e) {} }, 120);
+              }
             },
             () => {}
           );
@@ -785,9 +1024,15 @@
       return true;
     }
 
-    async function flushQueue() {
-      if (!GOOGLE_SHEET_URL || flushingQueue || !QUEUE.length || !navigator.onLine) return;
+    async function flushQueue(manual = false) {
+      updateQueueBar();
+      if (!GOOGLE_SHEET_URL || flushingQueue || !QUEUE.length) return;
+      if (!navigator.onLine) {
+        if (manual) showToast('Toujours hors-ligne');
+        return;
+      }
       flushingQueue = true;
+      if (manual) showToast('Synchronisation...');
       const remaining = [];
       try {
         for (const item of [...QUEUE]) {
@@ -799,8 +1044,10 @@
         }
         QUEUE = remaining;
         saveStorage('lyne_queue_v1', QUEUE);
+        updateQueueBar();
         if (!QUEUE.length) {
           setSyncStatus('Synchronisé avec Google Sheets ✓', 'sync-ok');
+          if (manual) showToast('Tout est synchronisé ✓');
         } else {
           setSyncStatus(`Hors-ligne: ${QUEUE.length} en attente`, 'sync-err');
         }
@@ -822,6 +1069,7 @@
         if (!QUEUE.some(x => x.requestId === payload.requestId)) {
           QUEUE.push(payload);
           saveStorage('lyne_queue_v1', QUEUE);
+          updateQueueBar();
         }
         setSyncStatus(`Hors-ligne: ${QUEUE.length} en attente`, 'sync-err');
       }
@@ -841,6 +1089,7 @@
       document.getElementById('notes').value = '';
       document.getElementById('btnSubmit').textContent = 'Ajouter à la liste';
       document.getElementById('btnCancelEdit').classList.add('hidden');
+      const b = document.getElementById('expAlertBanner'); if (b) { b.className = 'alert-banner'; b.textContent = ''; }
       lookupBarcode();
     }
 
@@ -896,6 +1145,32 @@
       const rawQtyStr = String(document.getElementById('qty').value).replace(',', '.');
       const rawQty = Number(rawQtyStr);
       const qty = Number.isFinite(rawQty) && rawQty >= 0 ? rawQty : 1;
+
+      if (!editingId) {
+        const sameIdx = ENTRIES.findIndex(item => item.barcode === barcode && (item.expDate || '') === expDate && (item.unit || 'pcs') === unit);
+        if (sameIdx !== -1 && confirm('Ce produit avec la même date existe déjà dans la liste.\nOK = Additionner la quantité\nAnnuler = Créer une nouvelle ligne')) {
+          const existing = ENTRIES[sameIdx];
+          const newQty = Number((Number(existing.qty) + qty).toFixed(3));
+          const nowMerge = new Date();
+          const editedAt = `${formatDateDDMMYYYY(nowMerge)} à ${nowMerge.toLocaleTimeString('fr-FR', { hour: '2-digit', minute: '2-digit' })}`;
+          const emp = document.getElementById('employee').value;
+          ENTRIES[sameIdx] = {
+            ...existing,
+            qty: newQty,
+            isEdit: true,
+            editedAt,
+            editRemark: `Fusionné (+${qty} ${unit}) par ${emp} le ${editedAt}`
+          };
+          savePrefs();
+          beep();
+          saveStorage('lyne_entries_v1', ENTRIES);
+          renderAll();
+          syncToGoogleSheet(ENTRIES[sameIdx]);
+          resetForm();
+          showToast('Quantité additionnée !');
+          return;
+        }
+      }
       const employee = document.getElementById('employee').value;
       const movement = document.getElementById('movement').value;
       const action = document.getElementById('action').value;
@@ -968,15 +1243,33 @@
     }
 
     function deleteEntry(id) {
-      ENTRIES = ENTRIES.filter(e => e.id !== id);
+      const idx = ENTRIES.findIndex(e => e.id === id);
+      if (idx === -1) return;
+      lastDeleted = { entry: ENTRIES[idx], index: idx };
+      ENTRIES.splice(idx, 1);
       if (editingId === id) resetForm();
       saveStorage('lyne_entries_v1', ENTRIES);
       renderAll();
+      const bar = document.getElementById('undoBar');
+      bar.classList.add('show');
+      clearTimeout(undoTimer);
+      undoTimer = setTimeout(() => { bar.classList.remove('show'); lastDeleted = null; }, 5000);
+    }
+
+    function undoDelete() {
+      if (!lastDeleted) return;
+      ENTRIES.splice(lastDeleted.index, 0, lastDeleted.entry);
+      lastDeleted = null;
+      clearTimeout(undoTimer);
+      document.getElementById('undoBar').classList.remove('show');
+      saveStorage('lyne_entries_v1', ENTRIES);
+      renderAll();
+      showToast('Article restauré');
     }
 
     function clearAll() {
       if (!ENTRIES.length) return;
-      if (confirm('Vider toute la liste locale ?')) {
+      if (confirm(`Voulez-vous vraiment vider les ${ENTRIES.length} article(s) de la liste locale ?`)) {
         ENTRIES = [];
         resetForm();
         saveStorage('lyne_entries_v1', []);
@@ -997,6 +1290,35 @@
       if (e.action) msg += ` | Action: ${e.action}`;
       if (e.lot) msg += `\nLot: ${e.lot}`;
       if (e.notes) msg += `\nNote: ${e.notes}`;
+      const encoded = encodeURIComponent(msg.trim());
+      const url = WHATSAPP_PHONE
+        ? `https://wa.me/${WHATSAPP_PHONE}?text=${encoded}`
+        : `https://wa.me/?text=${encoded}`;
+      window.open(url, '_blank');
+    }
+
+    function sendWhatsAppSummary() {
+      if (!ENTRIES.length) { showToast('Liste vide'); return; }
+      const dateStr = formatDateDDMMYYYY(new Date());
+      let expCount = 0, soonCount = 0, noDateCount = 0, expVal = 0, soonVal = 0;
+      const byEmp = {};
+      ENTRIES.forEach(e => {
+        const st = computeStatus(e.expDate);
+        const val = (e.price !== '' && !Number.isNaN(Number(e.price))) ? Number(e.price) * Number(e.qty) : 0;
+        if (st.status === 'Expiré') { expCount++; expVal += val; }
+        else if (st.status === 'Bientôt expiré') { soonCount++; soonVal += val; }
+        else if (st.status === 'Sans date') { noDateCount++; }
+        byEmp[e.employee] = (byEmp[e.employee] || 0) + 1;
+      });
+      let msg = `*LYNE MARKET — Résumé Directeur (${dateStr})*\n`;
+      msg += `Total scanné: *${ENTRIES.length}* lots\n`;
+      msg += `🔴 Expirés: *${expCount}* (Valeur: ${Math.round(expVal).toLocaleString('fr-FR')})\n`;
+      msg += `🟠 0–30 jours: *${soonCount}* (Valeur: ${Math.round(soonVal).toLocaleString('fr-FR')})\n`;
+      msg += `⚪ Sans date: *${noDateCount}*\n\n`;
+      msg += `*Activité par employé:*\n`;
+      Object.entries(byEmp).forEach(([emp, cnt]) => {
+        msg += `• ${emp}: ${cnt} lots\n`;
+      });
       const encoded = encodeURIComponent(msg.trim());
       const url = WHATSAPP_PHONE
         ? `https://wa.me/${WHATSAPP_PHONE}?text=${encoded}`
@@ -1058,15 +1380,35 @@
       showToast('CSV téléchargé');
     }
 
+    function setFilter(f) {
+      activeFilter = f;
+      const map = { 'all': 'f-all', 'Expiré': 'f-exp', 'Bientôt expiré': 'f-soon', 'Sans date': 'f-nodate' };
+      Object.values(map).forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.classList.remove('active');
+      });
+      const activeEl = document.getElementById(map[f]);
+      if (activeEl) activeEl.classList.add('active');
+      renderAll();
+    }
+
     function renderAll() {
       document.getElementById('countBadge').textContent = ENTRIES.length;
       const cont = document.getElementById('entriesContainer');
-      if (!ENTRIES.length) {
-        cont.innerHTML = '<div class="card" style="text-align:center;color:var(--muted)">Aucun article scanné</div>';
+      const empF = document.getElementById('empFilter') ? document.getElementById('empFilter').value : '';
+      const filtered = ENTRIES.filter(e => {
+        const st = computeStatus(e.expDate);
+        if (activeFilter !== 'all' && st.status !== activeFilter) return false;
+        if (empF && e.employee !== empF) return false;
+        return true;
+      });
+      if (!filtered.length) {
+        cont.innerHTML = `<div class="card" style="text-align:center;color:var(--muted)">${ENTRIES.length ? 'Aucun résultat pour ce filtre' : 'Aucun article scanné'}</div>`;
       } else {
-        cont.innerHTML = ENTRIES.map(e => {
+        cont.innerHTML = filtered.map(e => {
           const st = computeStatus(e.expDate);
           const expFr = e.expDate ? formatDateDDMMYYYY(e.expDate) : 'Sans date';
+          const remarkHtml = e.editRemark ? `<div class="item-remark">${escapeHtml(e.editRemark)}</div>` : '';
           return `
             <div class="item-card">
               <div class="item-top">
@@ -1074,6 +1416,7 @@
                   <div class="item-title">${escapeHtml(e.name)}</div>
                   <div class="item-sub">${escapeHtml(e.barcode)} • Qté: <b>${escapeHtml(formatQtyUnit(e.qty, e.unit))}</b> • Exp: <b>${escapeHtml(expFr)}</b></div>
                   <div class="item-sub">${escapeHtml(e.employee)} • ${escapeHtml(e.movement)} ${e.action ? '• ' + escapeHtml(e.action) : ''}</div>
+                  ${remarkHtml}
                 </div>
                 <div style="text-align:right">
                   <span class="badge ${st.cls}">${escapeHtml(st.status)}</span>
@@ -1125,6 +1468,8 @@
     window.addEventListener('online', flushQueue);
     loadPrefs();
     loadCatalog();
+    updateCatalogDateMeta();
+    updateQueueBar();
     onUnitChange();
     renderAll();
     flushQueue();
